@@ -372,6 +372,12 @@ function messageEl(m) {
     q.className = "quote-chip";
     q.dir = "auto";
     q.textContent = "↩ " + (m.quote.role === "user" ? "أنت" : "زكي") + ": " + m.quote.text;
+    q.title = "اضغط لتروح للرسالة الأصلية";
+    if (m.quote.ts) q.onclick = () => {
+      const t = document.querySelector(`.msg[data-ts="${m.quote.ts}"]`);
+      if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.add("hit-flash"); setTimeout(() => t.classList.remove("hit-flash"), 1600); }
+      else toast("الرسالة الأصلية انحذفت");
+    };
     bub.prepend(q);
   }
   if (m.poll) bub.appendChild(pollEl(m.poll));
@@ -424,7 +430,11 @@ function messageEl(m) {
     quote.textContent = "↩ رد";
     quote.title = "رد على هالرسالة";
     quote.onclick = () => setQuote(m);
-    acts.append(pinBtn(m), quote, copy, speak, regen);
+    const fwd = document.createElement("button");
+    fwd.textContent = "➦ حوّل";
+    fwd.title = "حوّل هالرسالة لمحادثة تانية";
+    fwd.onclick = (e) => openForwardPicker(e.clientX, e.clientY, m);
+    acts.append(pinBtn(m), quote, fwd, copy, speak, regen);
     bub.appendChild(acts);
   } else if (m.role === "user" && m.content) {
     const acts = document.createElement("div");
@@ -433,6 +443,10 @@ function messageEl(m) {
     quoteU.textContent = "↩ رد";
     quoteU.title = "رد على هالرسالة";
     quoteU.onclick = () => setQuote(m);
+    const fwdU = document.createElement("button");
+    fwdU.textContent = "➦ حوّل";
+    fwdU.title = "حوّل هالرسالة لمحادثة تانية";
+    fwdU.onclick = (e) => openForwardPicker(e.clientX, e.clientY, m);
     const edit = document.createElement("button");
     edit.textContent = "✏️ عدّل";
     edit.title = "عدّل الرسالة وأرسلها من جديد (بيمسح الردود اللي بعدها)";
@@ -450,7 +464,7 @@ function messageEl(m) {
       inp.focus();
       toast("عدّلها وأرسلها من جديد ✏️");
     };
-    acts.append(pinBtn(m), quoteU, edit);
+    acts.append(pinBtn(m), quoteU, fwdU, edit);
     bub.appendChild(acts);
   }
   return wrap;
@@ -501,8 +515,46 @@ function openReactPicker(x, y, m) {
   p.style.top = Math.max(8, y - ph - 14) + "px";
 }
 function closeReactPicker() { const p = $("#reactPicker"); if (p) p.classList.add("hidden"); reactTarget = null; }
-document.addEventListener("click", (e) => { const p = $("#reactPicker"); if (p && !p.classList.contains("hidden") && !p.contains(e.target)) closeReactPicker(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeReactPicker(); });
+
+let forwardTarget = null;
+function openForwardPicker(x, y, m) {
+  const p = $("#forwardPicker");
+  if (!p) return;
+  const others = state.chats.filter((c) => c.id !== state.activeId);
+  if (!others.length) { toast("مافي محادثة تانية لحوّلها"); return; }
+  forwardTarget = m;
+  p.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "fw-head";
+  head.textContent = "➦ حوّل إلى…";
+  p.appendChild(head);
+  others.sort((a2, b2) => b2.updated - a2.updated).slice(0, 8).forEach((c) => {
+    const b = document.createElement("button");
+    b.className = "fw-item";
+    b.textContent = (c.title || "محادثة").slice(0, 30);
+    b.dir = "auto";
+    b.onclick = () => {
+      if (forwardTarget) {
+        c.messages.push({ role: forwardTarget.role, content: "↪ " + (forwardTarget.content || ""), ts: Date.now() });
+        c.updated = Date.now();
+        saveChats(); renderSidebar();
+        toast("انحوّلت الرسالة ➦");
+      }
+      closeForwardPicker();
+    };
+    p.appendChild(b);
+  });
+  p.classList.remove("hidden");
+  const pw = 230, ph = 250;
+  p.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, x - pw / 2)) + "px";
+  p.style.top = Math.max(8, Math.min(window.innerHeight - ph - 8, y - 20)) + "px";
+}
+function closeForwardPicker() { const p = $("#forwardPicker"); if (p) p.classList.add("hidden"); forwardTarget = null; }
+document.addEventListener("click", (e) => {
+  const p = $("#reactPicker"); if (p && !p.classList.contains("hidden") && !p.contains(e.target)) closeReactPicker();
+  const fp = $("#forwardPicker"); if (fp && !fp.classList.contains("hidden") && !fp.contains(e.target)) closeForwardPicker();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeReactPicker(); closeForwardPicker(); } });
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
@@ -1034,7 +1086,7 @@ async function send(text) {
 
 let pendingQuote = null;
 function setQuote(m) {
-  pendingQuote = { role: m.role, text: (m.content || "").slice(0, 140) };
+  pendingQuote = { role: m.role, text: (m.content || "").slice(0, 140), ts: m.ts };
   const bar = $("#quoteBar");
   if (bar) {
     $("#quoteBarTxt").textContent = (m.role === "user" ? "أنت" : "زكي") + ": " + pendingQuote.text;
@@ -1063,6 +1115,7 @@ function pushAssistant(content, extra = {}) {
   chat.messages.push(m);
   chat.updated = Date.now();
   saveChats(); renderSidebar(); renderChat();
+  if (state.settings.msgSound !== false && document.hidden) { try { beep(); } catch {} }
   if (state.settings.autoRead && content && content.length > 60 && !content.startsWith("🎬") && !content.startsWith("⚠️")) {
     try { speakText(content); } catch {}
   }
@@ -1951,6 +2004,7 @@ function init() {
     $("#imgSizeSel").value = state.settings.imgSize || "1280x960";
     $("#showTsChk").checked = !!state.settings.showTs;
     $("#remSoundChk").checked = state.settings.remSound !== false;
+    $("#msgSoundChk").checked = state.settings.msgSound !== false;
     $("#settingsPanel").classList.remove("hidden");
   };
   $("#saveSettings").onclick = () => {
@@ -1962,6 +2016,7 @@ function init() {
     state.settings.showTs = $("#showTsChk").checked;
     state.settings.micLang = $("#micLangSel").value;
     state.settings.remSound = $("#remSoundChk").checked;
+    state.settings.msgSound = $("#msgSoundChk").checked;
     state.settings.themeMode = $("#themeSel").value;
     state.settings.ttsRate = $("#ttsRateSel").value;
     state.settings.imgSize = $("#imgSizeSel").value;
