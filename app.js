@@ -295,6 +295,7 @@ function messageEl(m) {
     btn.onclick = async () => {
       btn.disabled = true;
       const v = await verifiedImage(btn.dataset.vary, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية وبعيد…`));
+      if (v.blocked) { toast("⚠️ ما بقدر أرسم هيك محتوى"); return; }
       pushAssistant("", { images: [v] });
     };
   });
@@ -552,7 +553,22 @@ async function fetchImageOk(url) {
   } catch { return { ok: false, wait: 10 }; }
 }
 
+// The free image backend mishandles non-English prompts (Arabic prompts can
+// return unrelated explicit content). Translate to English first.
+async function toEnglishPrompt(prompt) {
+  if (!hasArabic(prompt)) return prompt;
+  try {
+    const j = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=${encodeURIComponent(prompt.slice(0, 800))}`).then((r) => r.json());
+    const t = ((j && j[0]) || []).map((seg) => seg[0]).join("").trim();
+    return t || prompt;
+  } catch { return prompt; }
+}
+
+const NSFW_RE = /\b(nsfw|nude|nudes|naked|porn|hentai|xxx)\b|sex|عاري|عارية|عُري|سكس|بورن|جنس/i;
+
 async function verifiedImage(prompt, onWait) {
+  if (NSFW_RE.test(prompt)) return { blocked: true };
+  prompt = await toEnglishPrompt(prompt);
   for (let attempt = 0; attempt < 5; attempt++) {
     const seed = Math.floor(Math.random() * 1e6);
     const url = IMAGE_URL(prompt, seed);
@@ -565,6 +581,7 @@ async function verifiedImage(prompt, onWait) {
 }
 
 async function loadVideoShot(prompt, onStatus) {
+  prompt = await toEnglishPrompt(prompt);
   const mk = () => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, high detail")}?width=1024&height=576&nologo=true&safe=true&seed=${Math.floor(Math.random() * 1e6)}`;
   let url = mk();
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -767,6 +784,7 @@ async function send(text) {
     pushUser(`ارسم: ${prompt}`);
     const im = pushAssistant("🎨 عم رسّم…");
     const v = await verifiedImage(prompt, (w) => { im.content = `🎨 الحد المجاني للصور: بستنى ${w} ثانية وبعيد الرسم…`; renderChat(); });
+    if (v.blocked) { im.content = "⚠️ ما بقدر أرسم هيك محتوى 🙈"; saveChats(); renderChat(); return; }
     im.content = "";
     im.images = [v];
     saveChats(); renderChat();
@@ -894,7 +912,7 @@ async function runAssistant() {
   if (images.length) {
     (async () => {
       const objs = [];
-      for (const p of images.slice(0, 3)) objs.push(await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)));
+      for (const p of images.slice(0, 3)) { const v = await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)); if (!v.blocked) objs.push(v); }
       m.images = objs; saveChats(); renderChat();
     })();
   }
@@ -949,7 +967,7 @@ async function runAssistantFollowup(contextMsg) {
     if (images.length) {
       (async () => {
         const objs = [];
-        for (const p of images.slice(0, 3)) objs.push(await verifiedImage(p));
+        for (const p of images.slice(0, 3)) { const v = await verifiedImage(p); if (!v.blocked) objs.push(v); }
         fm.images = objs; saveChats(); renderChat();
       })();
     }
@@ -1307,7 +1325,7 @@ async function runAgent() {
     if (promptsAll.length) {
       (async () => {
         const objs = [];
-        for (const p of promptsAll.slice(0, 3)) objs.push(await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)));
+        for (const p of promptsAll.slice(0, 3)) { const v = await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)); if (!v.blocked) objs.push(v); }
         mA.images = objs; saveChats(); renderChat();
       })();
     }
