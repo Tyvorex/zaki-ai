@@ -627,6 +627,22 @@ function messageEl(m) {
   if (m.sing) attachSingTo(bub, m.sing);
   if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
+  const REACTS = ["", "👍", "❤️", "😂", "🔥", "🤔"];
+  const reactBtn = () => {
+    const b = document.createElement("button");
+    b.textContent = "😊 تفاعل";
+    b.title = "تفاعل بإيموجي (اضغط للتبديل)";
+    b.onclick = () => {
+      m.react = REACTS[(REACTS.indexOf(m.react || "") + 1) % REACTS.length];
+      if (!m.react) delete m.react;
+      saveChats();
+      let bd = bub.querySelector(":scope > .react-badge");
+      if (m.react) { if (!bd) { bd = document.createElement("span"); bd.className = "react-badge"; bub.appendChild(bd); } bd.textContent = m.react; }
+      else if (bd) bd.remove();
+    };
+    return b;
+  };
+  if (m.react) { const bd = document.createElement("span"); bd.className = "react-badge"; bd.textContent = m.react; bub.appendChild(bd); }
   if (m.role === "assistant" && m.content) {
     const acts = document.createElement("div");
     acts.className = "msg-actions";
@@ -658,7 +674,7 @@ function messageEl(m) {
     fwd.textContent = "➦ حوّل";
     fwd.title = "حوّل هالرسالة لمحادثة تانية";
     fwd.onclick = (e) => { e.stopPropagation(); openForwardPicker(e.clientX, e.clientY, m); };
-    acts.append(pinBtn(m), quote, fwd, copy, speak, editA, regen);
+    acts.append(pinBtn(m), reactBtn(), quote, fwd, copy, speak, editA, regen);
     bub.appendChild(acts);
   } else if (m.role === "user" && m.content) {
     const acts = document.createElement("div");
@@ -688,7 +704,7 @@ function messageEl(m) {
       inp.focus();
       toast("عدّلها وأرسلها من جديد ✏️");
     };
-    acts.append(pinBtn(m), quoteU, fwdU, edit);
+    acts.append(pinBtn(m), reactBtn(), quoteU, fwdU, edit);
     bub.appendChild(acts);
   }
   return wrap;
