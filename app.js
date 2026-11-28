@@ -30,11 +30,34 @@ Formatting: use Markdown (headings, lists, code blocks with language, tables). K
 Known facts about the user:
 {MEMORY}`;
 
+const AGENT_SYSTEM_PROMPT = `You are ZAKI (زكي) in AGENT MODE (وضع الوكيل). The user gives you a goal and you autonomously plan and execute it step by step, using tools when needed, then deliver a complete final answer. You speak Levantine Arabic and English; always use the user's language (colloquial Levantine for Arabic).
+
+STRICT PROTOCOL: every reply must be EXACTLY ONE JSON object. No markdown fences, no text before or after it.
+
+{"type":"plan","steps":["قصيرة","..."]}   — FIRST reply only: your plan, 3 to 6 short steps in the user's language.
+{"type":"tool","tool":"wiki","input":"search query"} — look up a real fact (Wikipedia, Arabic or English query).
+{"type":"tool","tool":"image","input":"detailed english prompt"} — generate an image for the user.
+{"type":"tool","tool":"remember","input":"durable fact about the user worth keeping"}
+{"type":"tool","tool":"calculate","input":"math expression like (12*4.5)/3"}
+{"type":"tool","tool":"time","input":""} — current date and time.
+{"type":"note","content":"very short status for the user, their language"}
+{"type":"final","content":"the complete final answer in Markdown, user's language"}
+
+Rules:
+- Use tools for facts you are unsure of; never invent facts you could look up.
+- The app executes each tool and sends you the result; continue the plan from there.
+- Do not repeat a tool with the same input after it failed.
+- When the goal is fully answered, reply with final. Include everything the user needs in final; mention sources lightly when you used wiki.
+- Keep plan steps and notes short. Go deep in final.
+
+Known facts about the user:
+{MEMORY}`;
+
 /* ---------------- state ---------------- */
 const state = {
   chats: [],
   activeId: null,
-  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash" },
+  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false },
   memory: [],
   sending: false,
   abort: null,
@@ -128,6 +151,7 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
   if (m.role === "assistant" && m.content) {
     const acts = document.createElement("div");
@@ -161,6 +185,12 @@ function updateModeChip() {
   const useGemini = effectiveProvider() === "gemini";
   chip.textContent = useGemini ? "🚀 Gemini ذكي" : "⚡ فوري مجاني";
   chip.classList.toggle("smart", useGemini);
+  const ag = $("#agentToggle");
+  if (ag) ag.classList.toggle("on", !!state.settings.agentMode);
+  const inp = $("#input");
+  if (inp) inp.placeholder = state.settings.agentMode
+    ? "🤖 أعطني مهمة وبخطط وبنفّذها خطوة بخطوة…"
+    : "اكتب رسالتك… (Enter للإرسال)";
 }
 
 function effectiveProvider() {
@@ -340,6 +370,7 @@ async function send(text) {
   if (text === "/export") { exportChat(); return; }
 
   pushUser(text);
+  if (state.settings.agentMode) { await runAgent(); return; }
   await runAssistant();
 }
 
@@ -498,6 +529,195 @@ function scheduleLimitRetry(seconds) {
   }, 1000);
 }
 
+/* ---------------- agent mode ---------------- */
+const AGENT_MAX_STEPS = 10;
+
+function agentStepsEl(steps) {
+  const det = document.createElement("details");
+  det.className = "agent-steps-static";
+  const sum = document.createElement("summary");
+  sum.textContent = `🤖 خطوات الوكيل (${steps.length})`;
+  const inner = document.createElement("div");
+  inner.className = "agent-steps";
+  for (const s of steps) inner.appendChild(stepRow(s));
+  det.append(sum, inner);
+  return det;
+}
+
+function stepRow(s) {
+  const el = document.createElement("div");
+  el.className = "agent-step";
+  const icon = document.createElement("span");
+  icon.className = "s-icon";
+  icon.textContent = s.icon;
+  const body = document.createElement("div");
+  body.className = "s-body";
+  const title = document.createElement("div");
+  title.className = "s-title";
+  title.textContent = s.title;
+  title.dir = "auto";
+  body.appendChild(title);
+  if (s.detail) {
+    const d = document.createElement("div");
+    d.className = "s-detail";
+    d.textContent = s.detail;
+    d.dir = "auto";
+    body.appendChild(d);
+  }
+  el.append(icon, body);
+  return el;
+}
+
+function parseAgentAction(text) {
+  let t = (text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const i = t.indexOf("{"), j = t.lastIndexOf("}");
+  if (i === -1 || j <= i) return null;
+  try {
+    const o = JSON.parse(t.slice(i, j + 1));
+    if (o && typeof o === "object" && typeof o.type === "string") return o;
+  } catch {}
+  return null;
+}
+
+async function execAgentTool(act, images) {
+  const input = String(act.input == null ? "" : act.input).trim();
+  switch (act.tool) {
+    case "wiki": {
+      const w = await wikiLookup(input);
+      if (w) return { icon: "🔎", title: `بحث ويكيبيديا: ${input}`, detail: w.extract.slice(0, 220) + "…", feedback: `${w.title}: ${w.extract}\nالمصدر: ${w.url || ""}` };
+      return { icon: "🔎", title: `بحث ويكيبيديا: ${input}`, detail: "ما لقى نتيجة", feedback: "لا توجد نتيجة لهذا البحث. جرّب صياغة ثانية أو أكمل من معرفتك." };
+    }
+    case "image": {
+      if (!input) return { icon: "🎨", title: "توليد صورة", detail: "وصف فاضي", feedback: "الوصف فارغ، أرسل وصفاً مفصلاً." };
+      images.push({ prompt: input, seed: Math.floor(Math.random() * 1e6) });
+      return { icon: "🎨", title: "توليد صورة", detail: input.slice(0, 140), feedback: "تم توليد الصورة وستُعرض تلقائياً مع ردك النهائي. لا تضمّن أي رابط صورة في final." };
+    }
+    case "remember": {
+      if (input && !state.memory.includes(input)) {
+        state.memory.push(input);
+        state.memory = state.memory.slice(-20);
+        saveMemory(); renderSidebar();
+      }
+      return { icon: "🧠", title: "حفظ بالذاكرة", detail: input.slice(0, 140), feedback: "تم الحفظ بالذاكرة." };
+    }
+    case "calculate": {
+      const expr = input.replace(/،/g, ",").replace(/\^/g, "**");
+      if (expr && /^[0-9+\-*/().\s%*,]+$/.test(expr)) {
+        try {
+          const v = Function(`"use strict";return (${expr})`)();
+          if (typeof v === "number" && isFinite(v)) return { icon: "🧮", title: "حساب", detail: `${input} = ${v}`, feedback: String(v) };
+        } catch {}
+      }
+      return { icon: "🧮", title: "حساب", detail: "تعبير غير صالح", feedback: "تعذّر الحساب، تأكد من التعبير." };
+    }
+    case "time": {
+      const now = new Date();
+      let s;
+      try { s = now.toLocaleString("ar-u-nu-latn", { dateStyle: "full", timeStyle: "short" }); } catch { s = now.toString(); }
+      return { icon: "🕐", title: "الوقت والتاريخ", detail: s, feedback: `${s} (ISO: ${now.toISOString()})` };
+    }
+    default:
+      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time — أو أرسل final." };
+  }
+}
+
+function waitWithCountdown(seconds, statusEl) {
+  return new Promise((resolve) => {
+    let left = Math.max(5, seconds);
+    const bar = $("#limitBar"), sec = $("#limitSec");
+    bar.classList.remove("hidden");
+    sec.textContent = left;
+    const h = setInterval(() => {
+      left--;
+      sec.textContent = left;
+      if (statusEl) statusEl.textContent = `استراحة الوضع المجاني — بكمل بعد ${left} ثانية…`;
+      if (left <= 0) { clearInterval(h); bar.classList.add("hidden"); resolve(); }
+    }, 1000);
+  });
+}
+
+async function runAgent() {
+  const chat = activeChat();
+  if (!chat) return;
+  state.sending = true;
+  $("#sendBtn").disabled = true;
+  state.abort = new AbortController();
+
+  const box = $("#messages");
+  const wrap = document.createElement("div");
+  wrap.className = "msg assistant";
+  wrap.innerHTML = `<div class="avatar">ز</div><div class="bubble"><div class="agent-head">🤖 وضع الوكيل — <span class="agent-status">عم يخطّط…</span></div><div class="agent-steps"></div></div>`;
+  box.appendChild(wrap); scrollBottom();
+  const stepsElLive = wrap.querySelector(".agent-steps");
+  const statusEl = wrap.querySelector(".agent-status");
+
+  const steps = [];
+  const images = [];
+  const mem = state.memory.length ? state.memory.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(nothing yet)";
+  const sys = AGENT_SYSTEM_PROMPT.replace("{MEMORY}", mem);
+  const history = chat.messages.slice(-10).filter((m) => !m.hidden).map((m) => ({ role: m.role, content: m.content }));
+  const convo = [{ role: "system", content: sys }, ...history];
+
+  let finalText = null, failed = null;
+  for (let n = 0; n < AGENT_MAX_STEPS && finalText === null && !failed; n++) {
+    let out = "";
+    try {
+      const gen = streamChat(convo, state.abort.signal);
+      for await (const tok of gen) if (tok.content) out += tok.content;
+    } catch (e) {
+      if (e.rateLimit) {
+        await waitWithCountdown(e.rateLimit, statusEl);
+        n--; // retry the same step after the cooldown
+        continue;
+      }
+      failed = e;
+      break;
+    }
+    const act = parseAgentAction(out);
+    if (!act) { finalText = out; break; } // model skipped the protocol — treat as the answer
+    convo.push({ role: "assistant", content: out });
+    if (act.type === "plan") {
+      const items = Array.isArray(act.steps) ? act.steps.slice(0, 8) : [];
+      const rec = { icon: "🗺️", title: "الخطة", detail: items.map((s, i) => `${i + 1}. ${s}`).join("\n") };
+      steps.push(rec); stepsElLive.appendChild(stepRow(rec));
+      statusEl.textContent = "عم ينفّذ الخطة…";
+      convo.push({ role: "user", content: "خطة ممتازة. نفّذ هلأ خطوة واحدة (أداة أو note أو final)." });
+    } else if (act.type === "note") {
+      const rec = { icon: "💬", title: String(act.content || "").slice(0, 140) };
+      steps.push(rec); stepsElLive.appendChild(stepRow(rec));
+      convo.push({ role: "user", content: "كمل تنفيذ الخطة." });
+    } else if (act.type === "tool") {
+      statusEl.textContent = `عم يستخدم أداة ${act.tool || ""}…`;
+      const res = await execAgentTool(act, images);
+      steps.push(res); stepsElLive.appendChild(stepRow(res));
+      statusEl.textContent = "عم يفكّر…";
+      convo.push({ role: "user", content: `نتيجة الأداة ${act.tool}:\n${res.feedback}\n\nكمل الخطة (أداة تانية) أو اعرض النتيجة النهائية (final) إذا خلصت.` });
+    } else if (act.type === "final") {
+      finalText = String(act.content || "");
+    } else {
+      finalText = out;
+    }
+    scrollBottom();
+  }
+
+  wrap.remove();
+  if (failed) {
+    if (failed.gemini) {
+      pushAssistant(`⚠️ مفتاح Gemini مش شغال (خطأ ${failed.status || ""}). جرّب تمسحه من ⚙️ الإعدادات وترجع للوضع الفوري.`, { agentSteps: steps });
+    } else if (failed.name !== "AbortError") {
+      pushAssistant("⚠️ وضع الوكيل انقطع بخطأ اتصال. جرّب مرة تانية بعد شوي.", { agentSteps: steps });
+    }
+  } else if (finalText !== null) {
+    const { clean, images: tagImgs } = extractTags(finalText);
+    const allImgs = [...images, ...tagImgs.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) }))];
+    pushAssistant(clean || finalText, { agentSteps: steps, ...(allImgs.length ? { images: allImgs } : {}) });
+  } else {
+    pushAssistant("وصلت لحدّ الخطوات الأقصى قبل ما أخلص 😅 هيك عم يصير بالمهام الطويلة بالوضع المجاني — قولي «كمل» وبتابع من هون.", { agentSteps: steps });
+  }
+  maybeExtractMemory(chat);
+  finishSend();
+}
+
 /* ---------------- voice ---------------- */
 let recog = null;
 function toggleMic() {
@@ -592,7 +812,24 @@ function init() {
     }
   });
 
-  document.querySelectorAll(".sug").forEach((b) => (b.onclick = () => send(b.textContent.trim())));
+  document.querySelectorAll(".sug").forEach((b) => (b.onclick = () => {
+    if (b.classList.contains("agent-sug")) {
+      if (!state.settings.agentMode) { state.settings.agentMode = true; saveSettings(); updateModeChip(); }
+      send(b.textContent.replace(/^🤖 وكيل:\s*/, "").trim());
+    } else {
+      send(b.textContent.trim());
+    }
+  }));
+
+  $("#agentToggle").onclick = () => {
+    state.settings.agentMode = !state.settings.agentMode;
+    saveSettings(); updateModeChip();
+    if (state.settings.agentMode) {
+      toast(state.settings.geminiKey ? "🤖 وضع الوكيل شغال — أعطني مهمة وبنفّذها خطوة بخطوة" : "🤖 وضع الوكيل شغال! نصيحة: مع مفتاح Gemini المجاني (⚙️ الإعدادات) بيكون أسرع بكتير لأنو كل خطوة طلب جديد", 5000);
+    } else {
+      toast("رجعنا للدردشة العادية 💬");
+    }
+  };
 
   $("#micBtn").onclick = toggleMic;
   $("#exportBtn").onclick = exportChat;
