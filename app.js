@@ -2073,7 +2073,7 @@ function beep() {
 /* ---------------- sending ---------------- */
 function buildMessages(chat) {
   const mem = state.memory.length ? state.memory.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(لا شيء بعد — nothing yet)";
-  const sys = SYSTEM_PROMPT.replace("{MEMORY}", mem);
+  const sys = SYSTEM_PROMPT.replace("{MEMORY}", mem) + (chat.persona ? "\n\nPERSONA FOR THIS CHAT (set by the user, follow it): " + chat.persona : "");
   const history = chat.messages.slice(-20).map((m) => ({ role: m.role, content: m.content }));
   return [{ role: "system", content: sys }, ...history];
 }
@@ -2232,6 +2232,18 @@ async function send(text) {
     if (n > 0 && n <= 500) { localStorage.setItem("zaki_goal", String(n)); pushAssistant("🎯 تمام! هدفك اليومي صار **" + n + "** رسالة. تابع تقدمك من 📊 إحصائياتي."); }
     else if (text.includes("0") && /\s0$/.test(text)) { localStorage.removeItem("zaki_goal"); pushAssistant("انلغى الهدف اليومي."); }
     else { const g = localStorage.getItem("zaki_goal"); pushAssistant(g ? "🎯 هدفك اليومي: **" + g + "** رسالة — اليوم كتبت **" + todayMsgCount() + "**. غيّره بـ /goal 30 أو ألغيه بـ /goal 0" : "حط هدف يومي لعدد رسائلك: /goal 20 🎯"); }
+    return;
+  }
+  if (text === "/persona" || text.startsWith("/persona ") || text === "/شخصية" || text.startsWith("/شخصية ")) {
+    pushUser(text);
+    const chatP = activeChat();
+    const arg = text.replace(/^\S+/, "").trim();
+    if (!chatP) return;
+    if (!arg) { pushAssistant(chatP.persona ? "🎭 شخصيتي بهالمحادثة: **" + chatP.persona + "**\n\nغيّرها بـ /persona نص جديد أو ألغها بـ /persona off" : "ما في شخصية مخصصة. جرّب: /persona مدرّس رياضيات صبور بيشرح بأمثلة 🎭"); return; }
+    if (/^(off|إلغاء|الغاء|ايقاف|إيقاف)$/i.test(arg)) { delete chatP.persona; saveChats(); pushAssistant("رجعت لشخصيتي العادية 🙂"); return; }
+    chatP.persona = arg.slice(0, 400);
+    saveChats();
+    pushAssistant("🎭 تمام! من هلأ بهالمحادثة رح أتصرف هيك: **" + chatP.persona + "**");
     return;
   }
   if (text === "/reminders" || text === "/تذكيراتي") {
@@ -3060,7 +3072,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
-- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /persona مدرّس صبور — شخصية مخصصة لهالمحادثة فقط (/persona off للإلغاء) 🎭\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
