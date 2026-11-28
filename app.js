@@ -648,6 +648,21 @@ setInterval(() => {
   }
 }, 1000);
 
+function populateVoiceSel() {
+  const vsel = $("#ttsVoiceSel");
+  if (!vsel) return;
+  const keep = vsel.value || state.settings.ttsVoice || "";
+  vsel.innerHTML = '<option value="">تلقائي</option>';
+  speechSynthesis.getVoices().forEach((v) => {
+    const o = document.createElement("option");
+    o.value = v.name;
+    o.textContent = `${v.name} (${v.lang})`;
+    vsel.appendChild(o);
+  });
+  vsel.value = keep;
+}
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = populateVoiceSel;
+
 function initInstallBtn() {
   const b = $("#installBtn");
   if (!b) return;
@@ -2129,15 +2144,7 @@ function init() {
     $("#ttsRateSel").value = String(state.settings.ttsRate || "1");
     $("#imgSizeSel").value = state.settings.imgSize || "1280x960";
     $("#imgStyleSel").value = state.settings.imgStyle || "";
-    const vsel = $("#ttsVoiceSel");
-    vsel.innerHTML = '<option value="">تلقائي</option>';
-    speechSynthesis.getVoices().forEach((v) => {
-      const o = document.createElement("option");
-      o.value = v.name;
-      o.textContent = `${v.name} (${v.lang})`;
-      vsel.appendChild(o);
-    });
-    vsel.value = state.settings.ttsVoice || "";
+    populateVoiceSel();
     $("#showTsChk").checked = !!state.settings.showTs;
     $("#remSoundChk").checked = state.settings.remSound !== false;
     $("#msgSoundChk").checked = state.settings.msgSound !== false;
