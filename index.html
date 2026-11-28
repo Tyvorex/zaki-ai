@@ -148,6 +148,10 @@
       <input type="checkbox" id="autoReadChk">
       <span>اقرأ ردود زكي بصوت تلقائياً 🔊</span>
     </label>
+    <label class="fld check">
+      <input type="checkbox" id="showTsChk">
+      <span>أظهر وقت الرسايل 🕒</span>
+    </label>
     <label class="fld">
       <span>مفتاح Gemini المجاني</span>
       <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" dir="ltr">
@@ -165,6 +169,11 @@
         <li>الصقه هون واضغط حفظ — خلص! المفتاح بينحفظ بمتصفحك بس</li>
       </ol>
     </details>
+    <div class="backup-row">
+      <button id="backupBtn" class="ghost-btn">⬇ نسخة احتياطية لكل المحادثات</button>
+      <button id="restoreBtn" class="ghost-btn">⬆ استعادة نسخة</button>
+      <input id="restoreInput" type="file" accept="application/json,.json" style="display:none">
+    </div>
     <div class="panel-actions">
       <button id="saveSettings" class="btn-primary small">حفظ</button>
       <button class="closePanel ghost-btn">إغلاق</button>
