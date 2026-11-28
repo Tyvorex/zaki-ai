@@ -132,8 +132,8 @@ function md(text) {
   const html = DOMPurify.sanitize(marked.parse(text || ""), { ADD_ATTR: ["target"] });
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
-  tpl.querySelectorAll("pre code").forEach((c) => { try { hljs.highlightElement(c); } catch {} });
-  tpl.querySelectorAll("pre").forEach((pre) => {
+  tpl.content.querySelectorAll("pre code").forEach((c) => { try { hljs.highlightElement(c); } catch {} });
+  tpl.content.querySelectorAll("pre").forEach((pre) => {
     const b = document.createElement("button");
     b.className = "code-copy";
     b.textContent = "📋";
@@ -141,7 +141,7 @@ function md(text) {
     b.onclick = () => { navigator.clipboard.writeText(pre.innerText).then(() => { b.textContent = "✅"; setTimeout(() => (b.textContent = "📋"), 1500); }); };
     pre.appendChild(b);
   });
-  tpl.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
+  tpl.content.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
   return tpl.innerHTML;
 }
 
