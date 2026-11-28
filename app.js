@@ -2126,7 +2126,7 @@ async function send(text) {
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
-  if (text === "/export") { exportChat(); return; }
+  if (text === "/export" || text.startsWith("/export ")) { if (/html|صفحة|ويب/.test(text)) exportChatHtml(); else exportChat(); return; }
   if (text === "/clear") {
     const chat0 = activeChat();
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
@@ -2912,6 +2912,31 @@ function exportChat() {
   a.click();
 }
 
+function exportChatHtml() {
+  const chat = activeChat();
+  if (!chat) { toast("مافي محادثة"); return; }
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const fmtT = (t) => { try { return new Date(t).toLocaleString("ar"); } catch { return ""; } };
+  const rows = chat.messages.filter((m) => !m.hidden).map((m) => {
+    const who = m.role === "user" ? "أنت" : "زكي";
+    const media = [
+      m.images && m.images.length ? `🖼️ ${m.images.length} صورة — تُعرض داخل التطبيق` : "",
+      m.music ? "🎵 مقطوعة موسيقية — تُسمع داخل التطبيق" : "",
+      m.voice ? "🎤 رسالة صوتية — تُسمع داخل التطبيق" : "",
+      m.videoShots && m.videoShots.length ? "🎬 فيديو — يُعرض داخل التطبيق" : "",
+    ].filter(Boolean).map((x) => `<div class="media">${esc(x)}</div>`).join("");
+    const body = esc(m.content || "").replace(/\n/g, "<br>");
+    return `<div class="msg ${m.role === "user" ? "me" : "bot"}"><div class="who">${who} · <span class="t">${esc(fmtT(m.ts))}</span></div><div class="bubble">${body}${media}</div></div>`;
+  }).join("\n");
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(chat.title)} — زكي</title><style>body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#0f1115;color:#e8eaf0;max-width:760px;margin:0 auto;padding:24px}h1{font-size:22px}.meta{color:#8a8f9c;font-size:13px;margin-bottom:20px}.msg{margin:14px 0}.who{font-size:12px;color:#9aa0ae;margin-bottom:4px}.t{opacity:.7}.bubble{background:#1a1d26;border:1px solid #262a36;border-radius:14px;padding:10px 14px;line-height:1.9}.me .bubble{background:#14301f;border-color:#1f4630}.media{margin-top:8px;font-size:12px;color:#8fd3ff}</style></head><body><h1>🤖 ${esc(chat.title)}</h1><div class="meta">محادثة من تطبيق زكي · ${chat.messages.length} رسالة · صُدّرت ${esc(fmtT(Date.now()))}</div>${rows}</body></html>`;
+  const blob = new Blob([html], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `zaki-${chat.id}.html`;
+  a.click();
+  toast("انزّلت المحادثة كصفحة ويب ⬇");
+}
+
 function exportBackup() {
   const data = { app: "zaki-backup", version: 1, ts: Date.now(), chats: state.chats, notes: state.notes, memory: state.memory };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -2996,7 +3021,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - /mood مطر — أجواء صوتية ٣٠ ثانية: مطر 🌧 بحر 🌊 غابة 🌲 مقهى ☕ (وبلا كلمة بتطلعلك مفاجأة)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
-- \`/export\` — تنزيل المحادثة Markdown
+- \`/export\` — تنزيل المحادثة Markdown · \`/export html\` — صفحة ويب مرتبة\n- بالبحث داخل المحادثة: has:صورة / has:موسيقى / has:صوت / has:رابط / من:أنا / من:زكي
 - \`/clear\` — مسح رسايل المحادثة الحالية
 - \`/summary\` — تلخيص المحادثة الحالية 🗒️
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
@@ -3182,6 +3207,31 @@ function saveDraftNow() {
 function init() {
   load();
 
+  const WELCOME_TIPS = [
+    "جرّب /imagine لرسم أي صورة تتخيلها 🎨",
+    "/music يولّد مقطوعة من وصفك، مثل: /music موسيقى شرقية هادئة 🎵",
+    "مسودتك تنحفظ تلقائياً لكل محادثة — ارجع لها بأي وقت ✍️",
+    "الرسائل الطويلة تنطوي تلقائياً، اضغط اقرأ المزيد ▾ لتشوفها كاملة",
+    "نظّم محادثاتك بمجلدات 📁 من زر المجلد بجانب كل محادثة",
+    "ثبّت أهم رسالة بالمحادثة بدبوس 📌",
+    "/focus مؤقّت بومودورو للتركيز 🍅 و /calc حاسبة فورية 🧮",
+    "بدّل السمة من زر ☀️ — وفيه AMOLED أسود كامل يوفر بطارية",
+    "اضغط ? لتشوف كل اختصارات لوحة المفاتيح ⌨️",
+    "/word كلمة اليوم و /mood أصوات أجواء تساعدك ترتاح 🌧️",
+    "بالبحث داخل المحادثة جرّب: has:صورة أو من:زكي 🔎",
+    "/export html يصدّر المحادثة كصفحة ويب مرتبة ⬇",
+  ];
+  let tipIdx = (Math.random() * WELCOME_TIPS.length) | 0;
+  const tipEl0 = $("#welcomeTip");
+  if (tipEl0) tipEl0.textContent = "💡 " + WELCOME_TIPS[tipIdx];
+  setInterval(() => {
+    const w = $("#welcome"), t = $("#welcomeTip");
+    if (!w || !t || w.classList.contains("hidden")) return;
+    tipIdx = (tipIdx + 1) % WELCOME_TIPS.length;
+    t.classList.add("fade");
+    setTimeout(() => { t.textContent = "💡 " + WELCOME_TIPS[tipIdx]; t.classList.remove("fade"); }, 350);
+  }, 4200);
+
   if (!localStorage.getItem(LS.seen)) $("#welcome").classList.remove("hidden");
   $("#welcomeStart").onclick = () => {
     localStorage.setItem(LS.seen, "1");
@@ -3262,7 +3312,7 @@ function init() {
   };
   const cs = $("#chatSearch");
   if (cs) cs.oninput = () => { state.chatQuery = cs.value; renderSidebar(); };
-  $("#exportBtn").onclick = exportChat;
+  $("#exportBtn").onclick = exportChatHtml;
   $("#backupBtn").onclick = exportBackup;
   $("#restoreBtn").onclick = () => $("#restoreInput").click();
   $("#restoreInput").onchange = (e) => { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ""; };
@@ -3307,7 +3357,24 @@ function init() {
   const msRun = () => {
     const q = msInp.value.trim();
     document.querySelectorAll(".hit-flash").forEach((e) => e.classList.remove("hit-flash"));
-    msMatches = q ? [...document.querySelectorAll("#messages .msg .bubble")].filter((b) => b.innerText.includes(q)) : [];
+    let txt = q;
+    const fs = [];
+    txt = txt.replace(/(?:has|عندي):(\S+)/g, (_, f) => { fs.push(f); return ""; }).replace(/(?:من|from):(\S+)/g, (_, f) => { fs.push("from:" + f); return ""; }).trim();
+    const msgs0 = (activeChat() ? activeChat().messages : []).filter((m) => !m.hidden);
+    const okM = (m, b) => {
+      if (!m) return false;
+      for (const f of fs) {
+        if (f === "صورة" || f === "صور") { if (!(m.images && m.images.length)) return false; }
+        else if (f === "موسيقى") { if (!m.music) return false; }
+        else if (f === "صوت") { if (!m.voice) return false; }
+        else if (f === "فيديو") { if (!(m.videoShots && m.videoShots.length)) return false; }
+        else if (f === "رابط") { if (!/https?:\/\//.test(m.content || "")) return false; }
+        else if (f === "from:أنا") { if (m.role !== "user") return false; }
+        else if (f === "from:زكي") { if (m.role !== "assistant") return false; }
+      }
+      return !txt || b.innerText.includes(txt);
+    };
+    msMatches = (txt || fs.length) ? [...document.querySelectorAll("#messages .msg .bubble")].filter((b, i) => okM(msgs0[i], b)) : [];
     msIdx = msMatches.length ? 0 : -1;
     if (msIdx >= 0) { msMatches[0].classList.add("hit-flash"); msMatches[0].scrollIntoView({ behavior: "smooth", block: "center" }); }
     $("#msgSearchCount").textContent = msMatches.length ? `1/${msMatches.length}` : (q ? "0" : "");
