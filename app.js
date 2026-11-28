@@ -53,6 +53,7 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
 {"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
 {"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short video from 3-4 english cinematic scene descriptions of the same subject.
+{"type":"tool","tool":"music","input":"mood bpm(optional)"} — compose a short instrumental music track offline (no internet needed). moods: happy, sad, chill, epic, lofi. bpm optional 60-160.
 {"type":"tool","tool":"note","input":"the note text"} — save a visible note in the user's notes list (tasks, links, things to check later); use remember for durable facts about the user instead.
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
@@ -223,7 +224,7 @@ function renderSidebar() {
     if (lastM) {
       let plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
       if (/^[{"[]/.test((lastM.content || "").trim())) plain = "";
-      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
+      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.music ? "🎵 موسيقى" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
       prev.textContent = snippet + (snippet.length >= 46 ? "…" : "");
     }
     prev.textContent += (prev.textContent ? " · " : "") + c.messages.length + " ✉";
@@ -413,6 +414,18 @@ function messageEl(m) {
     regenV.style.cursor = "pointer";
     regenV.onclick = () => regenerateVideoInto(m, regenV);
     bub.appendChild(regenV);
+    const vb = MEDIA_BLOBS.get(m);
+    if (vb) attachVideoTo(bub, vb);
+  }
+  if (m.music) {
+    const regenM = document.createElement("button");
+    regenM.className = "chip smart music-regen";
+    regenM.textContent = "🎵 أعد توليد الموسيقى";
+    regenM.style.cursor = "pointer";
+    regenM.onclick = () => regenerateMusicInto(m, regenM);
+    bub.appendChild(regenM);
+    const mb = MEDIA_BLOBS.get(m);
+    if (mb) attachMusicTo(bub, mb, { moodName: MUSIC_MOODS[m.music.mood] ? MUSIC_MOODS[m.music.mood].name : "" });
   }
   if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
@@ -994,6 +1007,7 @@ async function regenerateVideoInto(m, btn) {
   btn.textContent = "🎬 عم جهّز…";
   try {
     const blob = await generateVideo(m.videoShots, (s) => { btn.textContent = "🎬 " + s; });
+    MEDIA_BLOBS.set(m, blob);
     const bub = btn.closest(".bubble");
     btn.remove();
     if (bub) attachVideoTo(bub, blob);
@@ -1016,6 +1030,155 @@ function attachVideoTo(bub, blob) {
   dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
   dl.textContent = "⬇ نزّل الفيديو (" + ext.toUpperCase() + ")";
   bub.append(v, document.createElement("br"), dl);
+}
+
+
+/* ---------------- music generation (client-side, Web Audio — fully offline) ---------------- */
+const MUSIC_MOODS = {
+  happy: { scale: [0,2,4,5,7,9,11], root: 60, bpm: [112,132], prog: [0,4,5,3], wave: "triangle", drumGain: 1, bright: 5200, arp: 0.85, name: "فرحان" },
+  sad: { scale: [0,2,3,5,7,8,10], root: 57, bpm: [64,82], prog: [0,5,3,4], wave: "sine", drumGain: 0.45, bright: 2200, arp: 0.5, name: "حزين" },
+  chill: { scale: [0,2,3,5,7,9,10], root: 57, bpm: [74,90], prog: [0,3,4,4], wave: "triangle", drumGain: 0.6, bright: 3000, arp: 0.65, name: "هادي" },
+  epic: { scale: [0,2,3,5,7,8,11], root: 55, bpm: [118,140], prog: [0,5,3,6], wave: "sawtooth", drumGain: 1.25, bright: 6000, arp: 0.9, name: "حماسي" },
+  lofi: { scale: [0,2,3,5,7,9,10], root: 60, bpm: [68,84], prog: [0,3,5,4], wave: "sine", drumGain: 0.55, bright: 1700, arp: 0.6, name: "لوفاي" }
+};
+const MUSIC_ALIASES = { happy: "happy", فرحان: "happy", سعيد: "happy", مبسوط: "happy", sad: "sad", حزين: "sad", زعلان: "sad", chill: "chill", هادي: "chill", هادئ: "chill", رايق: "chill", epic: "epic", حماسي: "epic", ملحمي: "epic", حماس: "epic", lofi: "lofi", "lo-fi": "lofi", لوفاي: "lofi" };
+const MEDIA_BLOBS = new WeakMap();
+
+function mulberry32(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+function parseMusicSpec(text) {
+  const t = (text || "").trim();
+  let mood = null;
+  for (const k in MUSIC_ALIASES) { if (new RegExp("(^|\\s)" + k + "(\\s|$)", "i").test(t)) { mood = MUSIC_ALIASES[k]; break; } }
+  const bm = /(\d{2,3})/.exec(t);
+  const bpm = bm ? Math.min(160, Math.max(60, parseInt(bm[1], 10))) : null;
+  let seed = 0; for (let i = 0; i < t.length; i++) seed = (seed * 31 + t.charCodeAt(i)) >>> 0;
+  seed = (seed ^ Math.floor(Math.random() * 1e9)) >>> 0;
+  if (!mood) { const keys = Object.keys(MUSIC_MOODS); mood = keys[seed % keys.length]; }
+  return { mood, bpm, seed };
+}
+
+function encodeWav(buffers, sampleRate) {
+  const nCh = buffers.length, n = buffers[0].length;
+  const buf = new ArrayBuffer(44 + n * nCh * 2);
+  const v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, "RIFF"); v.setUint32(4, 36 + n * nCh * 2, true); ws(8, "WAVE"); ws(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nCh, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * nCh * 2, true);
+  v.setUint16(32, nCh * 2, true); v.setUint16(34, 16, true); ws(36, "data"); v.setUint32(40, n * nCh * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) for (let c = 0; c < nCh; c++) { const s = Math.max(-1, Math.min(1, buffers[c][i])); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7FFF, true); o += 2; }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function generateMusic(spec, onStatus) {
+  if (!(window.OfflineAudioContext || window.webkitOfflineAudioContext)) throw new Error("no-offline-audio");
+  const M = MUSIC_MOODS[spec.mood] || MUSIC_MOODS.happy;
+  const rnd = mulberry32(spec.seed >>> 0);
+  const bpm = spec.bpm || Math.round(M.bpm[0] + rnd() * (M.bpm[1] - M.bpm[0]));
+  const beat = 60 / bpm, bar = beat * 4, bars = 16;
+  const SR = 44100, dur = bars * bar + 2.5;
+  const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(dur * SR), SR);
+  const master = ctx.createGain(); master.gain.value = 0.9;
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = M.bright;
+  master.connect(lp); lp.connect(ctx.destination);
+  const dly = ctx.createDelay(1); dly.delayTime.value = Math.min(0.9, beat * 0.75);
+  const fb = ctx.createGain(); fb.gain.value = 0.32;
+  const wet = ctx.createGain(); wet.gain.value = 0.3;
+  dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(master);
+  const noiseBuf = ctx.createBuffer(1, SR, SR);
+  const nd = noiseBuf.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + d); };
+  const tone = (t, freq, durN, peak, type, dest, glideTo) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), t + durN * 0.9);
+    env(g, t, 0.005, peak, durN);
+    o.connect(g); g.connect(dest || master);
+    o.start(t); o.stop(t + durN + 0.05);
+  };
+  const noise = (t, durN, peak, hp, dest) => {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = hp;
+    const g = ctx.createGain(); env(g, t, 0.002, peak, durN);
+    s.connect(f); f.connect(g); g.connect(dest || master);
+    s.start(t); s.stop(t + durN + 0.05);
+  };
+  onStatus && onStatus("عم ركّب الإيقاع…");
+  const dg = 0.5 * M.drumGain;
+  for (let b = 0; b < bars * 4; b++) {
+    const t = b * beat;
+    const pos = b % 4;
+    if (pos === 0 || pos === 2 || (M.drumGain > 1 && rnd() < 0.4)) tone(t, 120, 0.28, 0.9 * dg + 0.2, "sine", master, 40);
+    if (pos === 1 || pos === 3) { noise(t, 0.16, 0.5 * dg, 1500); tone(t, 190, 0.12, 0.3 * dg, "triangle"); }
+    const swing = M.name === "لوفاي" ? beat * 0.08 : 0;
+    noise(t, 0.05, 0.16 * dg, 6000); noise(t + beat / 2 + swing, 0.05, 0.12 * dg, 6000);
+  }
+  onStatus && onStatus("عم لحّن اللحن…");
+  const deg = (d, oct) => M.root + M.scale[((d % 7) + 7) % 7] + 12 * (oct || 0) + 12 * Math.floor(d / 7);
+  for (let b = 0; b < bars; b += 2) {
+    const ch = M.prog[(b / 2) % M.prog.length];
+    const t = b * bar;
+    const tones = [0, 2, 4].concat(M.name === "هادي" || M.name === "لوفاي" ? [6] : []);
+    for (const k of tones) for (const det of [-4, 4]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = M.name === "حماسي" ? "sawtooth" : "triangle";
+      o.frequency.value = midiHz(deg(ch + k, 0)); o.detune.value = det;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.4);
+      g.gain.setValueAtTime(0.05, t + bar * 2 - 0.5); g.gain.linearRampToValueAtTime(0, t + bar * 2);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + bar * 2);
+    }
+    for (let e = 0; e < 8; e++) {
+      const tb = t + e * beat / 2;
+      if (e % 2 === 0 || rnd() < 0.5) tone(tb, midiHz(deg(ch, -1)), 0.22, 0.32, "triangle");
+    }
+  }
+  let mel = 4;
+  for (let b = 0; b < bars; b++) {
+    const ch = M.prog[Math.floor(b / 2) % M.prog.length];
+    for (let e = 0; e < 8; e++) {
+      if (rnd() > M.arp) continue;
+      mel += Math.floor(rnd() * 5) - 2;
+      if (mel < 0) mel = 0; if (mel > 9) mel = 9;
+      const t = b * bar + e * beat / 2;
+      tone(t, midiHz(deg(ch + mel, 1)), 0.3, 0.2, M.wave, master);
+      tone(t, midiHz(deg(ch + mel, 1)), 0.3, 0.2, M.wave, dly);
+    }
+  }
+  onStatus && onStatus("عم صدّر الملف…");
+  const rendered = await ctx.startRendering();
+  return { blob: encodeWav([rendered.getChannelData(0), rendered.getChannelData(1)], SR), bpm, moodName: M.name };
+}
+
+function attachMusicTo(bub, blob, meta) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("audio");
+  a.controls = true; a.src = url;
+  a.style.cssText = "width:100%;margin:10px 0;display:block";
+  const dl = document.createElement("a");
+  dl.href = url; dl.download = "zaki-music-" + (meta && meta.moodName ? meta.moodName : "track") + ".wav";
+  dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
+  dl.textContent = "⬇ نزّل المقطوعة (WAV)";
+  bub.append(a, document.createElement("br"), dl);
+}
+
+async function regenerateMusicInto(m, btn) {
+  btn.disabled = true; btn.textContent = "🎵 عم لحّن…";
+  try {
+    const spec = { mood: m.music.mood, bpm: m.music.bpm, seed: (Math.random() * 1e9) >>> 0 };
+    const r = await generateMusic(spec, (s) => { btn.textContent = "🎵 " + s; });
+    m.music.seed = spec.seed; m.music.bpm = r.bpm; saveChats();
+    MEDIA_BLOBS.set(m, r.blob);
+    const bub = btn.closest(".bubble");
+    btn.remove();
+    if (bub) attachMusicTo(bub, r.blob, { moodName: r.moodName });
+  } catch {
+    btn.disabled = false; btn.textContent = "🎵 أعد توليد الموسيقى";
+    toast("ما قدرت هلأ — جرّب بعد شوي");
+  }
 }
 
 /* ---------------- tools (image / wiki / weather / web) ---------------- */
@@ -1155,6 +1318,12 @@ async function send(text) {
     if (!prompt) { toast("اكتب وصف الفيديو بعد /video"); return; }
     pushUser(`فيديو: ${prompt}`);
     runVideoAssistant([prompt, prompt + ", different angle", prompt + ", close up", prompt + ", wide shot"]);
+    return;
+  }
+  if (text.startsWith("/music") || text.startsWith("/موسيقى")) {
+    const prompt = text.replace(/^\S+/, "").trim();
+    pushUser(`موسيقى: ${prompt || "مفاجأة 🎲"}`);
+    runMusicAssistant(parseMusicSpec(prompt));
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
@@ -1389,12 +1558,29 @@ async function runVideoAssistant(shots) {
     const blob = await generateVideo(shots, (s) => { m.content = "🎬 " + s; renderChat(); });
     m.content = "🎬 جهز الفيديو! شغّله أو نزّله:";
     m.videoShots = shots;
+    MEDIA_BLOBS.set(m, blob);
     saveChats();
     renderChat();
     const bub = document.querySelector("#messages .msg:last-child .bubble");
     if (bub) attachVideoTo(bub, blob);
   } catch (e) {
     m.content = "⚠️ ما قدرت أركّب الفيديو هلأ (المتصفح مشغول أو الذاكرة قليلة). جرّب وصف أقصر.";
+    renderChat();
+  }
+  finishSend();
+}
+
+async function runMusicAssistant(spec) {
+  const m = pushAssistant("🎵 عم لحّن مقطوعة " + MUSIC_MOODS[spec.mood].name + "…");
+  setSendingUI(true);
+  try {
+    const r = await generateMusic(spec, (s) => { m.content = "🎵 " + s; renderChat(); });
+    m.music = { mood: spec.mood, bpm: r.bpm, seed: spec.seed };
+    MEDIA_BLOBS.set(m, r.blob);
+    m.content = `🎵 جاهزة! مقطوعة **${r.moodName}** على ${r.bpm} BPM — اسمعها أو نزّلها:`;
+    saveChats(); renderChat();
+  } catch (e) {
+    m.content = "⚠️ ما قدرت لحّن هلأ (المتصفح ما بيدعم توليد الصوت). جرّب من كروم أو سفاري محدّث.";
     renderChat();
   }
   finishSend();
@@ -1437,6 +1623,7 @@ function scheduleLimitRetry(seconds) {
 const AGENT_MAX_STEPS = 12;
 let pendingVideoBlob = null;
 let pendingVideoShots = null;
+let pendingMusic = null;
 
 function agentStepsEl(steps) {
   const det = document.createElement("details");
@@ -1576,6 +1763,16 @@ async function execAgentTool(act, images) {
         return { icon: "🎬", title: "توليد فيديو", detail: "فشل التوليد", feedback: "تعذّر توليد الفيديو (ذاكرة المتصفح). اعتذر للمستخدم واقترح وصفاً أقصر، وأكمل final بدون فيديو." };
       }
     }
+    case "music": {
+      const spec = parseMusicSpec(input || "");
+      try {
+        const r = await generateMusic(spec, () => {});
+        pendingMusic = { blob: r.blob, spec: { mood: spec.mood, bpm: r.bpm, seed: spec.seed }, moodName: r.moodName };
+        return { icon: "🎵", title: "تلحين موسيقى", detail: `${r.moodName} · ${r.bpm} BPM`, feedback: "تم تلحين مقطوعة موسيقية وستُعرض مع ردك النهائي. لا تضمّن أي رابط صوت في final." };
+      } catch (e) {
+        return { icon: "🎵", title: "تلحين موسيقى", detail: "فشل التلحين", feedback: "تعذّر توليد الموسيقى بهذا المتصفح. اعتذر للمستخدم وأكمل final بدون موسيقى." };
+      }
+    }
     case "run": {
       if (!input) return { icon: "▶️", title: "تشغيل كود", detail: "ما انعطى كود", feedback: "لم يُرسل كود للتشغيل." };
       const logs = [];
@@ -1615,7 +1812,7 @@ async function execAgentTool(act, images) {
       return { icon: "🌍", title: "ترجمة", detail: "فشلت", feedback: "تعذّرت الترجمة حالياً — ترجم من معرفتك إن أمكن." };
     }
     default:
-      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind, run, currency, translate, video, note — أو أرسل final." };
+      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind, run, currency, translate, video, music, note — أو أرسل final." };
   }
 }
 
@@ -1717,6 +1914,8 @@ async function runAgent() {
     var agentVideoShots = pendingVideoShots;
     pendingVideoBlob = null;
     pendingVideoShots = null;
+    var agentMusic = pendingMusic;
+    pendingMusic = null;
   }
   if (failed) {
     if (failed.gemini) {
@@ -1727,7 +1926,8 @@ async function runAgent() {
   } else if (finalText !== null) {
     const { clean, images: tagImgs } = extractTags(finalText);
     const promptsAll = [...images.map((x) => x.prompt), ...tagImgs];
-    const mA = pushAssistant(clean || finalText, { agentSteps: steps, ...(typeof agentVideoShots !== "undefined" && agentVideoShots ? { videoShots: agentVideoShots } : {}) });
+    const mA = pushAssistant(clean || finalText, { agentSteps: steps, ...(typeof agentVideoShots !== "undefined" && agentVideoShots ? { videoShots: agentVideoShots } : {}), ...(typeof agentMusic !== "undefined" && agentMusic ? { music: agentMusic.spec } : {}) });
+    if (typeof agentMusic !== "undefined" && agentMusic) MEDIA_BLOBS.set(mA, agentMusic.blob);
     if (promptsAll.length) {
       (async () => {
         const objs = [];
@@ -1879,6 +2079,7 @@ const QUOTES = [
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
+- /music فرحان — تلحين مقطوعة موسيقية 🎵 (فرحان، حزين، هادي، حماسي، لوفاي — ومع رقم بتحدد السرعة BPM)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
@@ -1970,6 +2171,7 @@ function renderStats() {
     ["✉️", "رسالة", state.chats.reduce((a, c) => a + c.messages.filter((m) => !m.hidden).length, 0)],
     ["🎨", "صورة مولّدة", state.chats.reduce((a, c) => a + c.messages.reduce((x, m) => x + ((m.images && m.images.length) || 0), 0), 0)],
     ["🎬", "فيديو", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.videoShots).length, 0)],
+    ["🎵", "مقطوعة", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.music).length, 0)],
     ["📌", "رسالة مثبّتة", state.chats.reduce((a, c) => a + ((c.pinned && c.pinned.length) || 0), 0)],
     ["⭐", "محادثة مثبّتة", state.chats.filter((c) => c.starred).length],
     ["🧠", "معلومة بالذاكرة", state.memory.length],
