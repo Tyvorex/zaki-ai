@@ -12,7 +12,7 @@ const POLLINATIONS_URL = "https://text.pollinations.ai/";
 const IMAGE_URL = (prompt, seed) => {
   const parts = String(state.settings.imgSize || "1280x960").split("x");
   const w = parts[0] || "1280", h = parts[1] || "960";
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&enhance=true&seed=${seed}`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&enhance=true&safe=true&seed=${seed}`;
 };
 
 const SYSTEM_PROMPT = `You are ZAKI (زكي), a sharp, witty and genuinely helpful AI assistant. You speak fluent Levantine Arabic and English. Always reply in the language the user writes in; when they write Arabic, use warm colloquial Levantine (شامي) unless they ask for formal Arabic.
@@ -565,7 +565,7 @@ async function verifiedImage(prompt, onWait) {
 }
 
 async function loadVideoShot(prompt, onStatus) {
-  const mk = () => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, high detail")}?width=1024&height=576&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
+  const mk = () => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, high detail")}?width=1024&height=576&nologo=true&safe=true&seed=${Math.floor(Math.random() * 1e6)}`;
   let url = mk();
   for (let attempt = 0; attempt < 6; attempt++) {
     const chk = await fetchImageOk(url);
