@@ -7,7 +7,7 @@
 
 const $ = (s) => document.querySelector(s);
 
-const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen" };
+const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active" };
 const POLLINATIONS_URL = "https://text.pollinations.ai/";
 const IMAGE_URL = (prompt, seed) =>
   `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=768&nologo=true&seed=${seed}`;
@@ -45,8 +45,13 @@ function load() {
   try { state.chats = JSON.parse(localStorage.getItem(LS.chats)) || []; } catch { state.chats = []; }
   try { Object.assign(state.settings, JSON.parse(localStorage.getItem(LS.settings)) || {}); } catch {}
   try { state.memory = JSON.parse(localStorage.getItem(LS.memory)) || []; } catch { state.memory = []; }
+  state.activeId = localStorage.getItem(LS.active) || null;
+  if (state.activeId && !state.chats.some((c) => c.id === state.activeId)) state.activeId = null;
 }
-function saveChats() { localStorage.setItem(LS.chats, JSON.stringify(state.chats)); }
+function saveChats() {
+  localStorage.setItem(LS.chats, JSON.stringify(state.chats));
+  localStorage.setItem(LS.active, state.activeId || "");
+}
 function saveSettings() { localStorage.setItem(LS.settings, JSON.stringify(state.settings)); }
 function saveMemory() { localStorage.setItem(LS.memory, JSON.stringify(state.memory)); }
 
