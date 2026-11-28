@@ -231,3 +231,8 @@ pre{position:relative}
 .msg-search span{font-size:12px;color:var(--muted);min-width:36px;text-align:center}
 .msg-search button{opacity:.75;font-size:15px}
 .hit-flash{outline:2px solid var(--accent2);border-radius:12px}
+
+.gen-wrap{margin-top:8px}
+.gen-acts{display:flex;gap:12px;margin-top:4px;font-size:12px}
+.gen-acts button,.gen-acts a{color:var(--muted);text-decoration:none;padding:2px 0}
+.gen-acts button:hover,.gen-acts a:hover{color:var(--accent2)}
