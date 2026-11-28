@@ -155,7 +155,7 @@ function renderSidebar() {
   const list = $("#chatList");
   list.innerHTML = "";
   const q = (state.chatQuery || "").trim();
-  for (const c of [...state.chats].sort((a, b) => b.updated - a.updated)) {
+  for (const c of [...state.chats].sort((a, b) => ((b.starred ? 1 : 0) - (a.starred ? 1 : 0)) || b.updated - a.updated)) {
     if (q && !(c.title || "").includes(q) && !c.messages.some((m) => (m.content || "").includes(q))) continue;
     const div = document.createElement("div");
     div.className = "chat-item" + (c.id === state.activeId ? " active" : "");
@@ -198,7 +198,12 @@ function renderSidebar() {
         toast("رجعت المحادثة ✅");
       });
     };
-    div.append(title, del);
+    const star = document.createElement("button");
+    star.className = "del";
+    star.textContent = c.starred ? "📌" : "📍";
+    star.title = c.starred ? "شيل التثبيت" : "ثبّت المحادثة فوق";
+    star.onclick = (e) => { e.stopPropagation(); c.starred = !c.starred; saveChats(); renderSidebar(); };
+    div.append(title, star, del);
     div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
     list.appendChild(div);
   }
@@ -259,6 +264,38 @@ function renderChat() {
   scrollBottom();
 }
 
+function pollEl(p) {
+  const box = document.createElement("div");
+  box.className = "poll";
+  const q = document.createElement("div");
+  q.className = "poll-q";
+  q.textContent = "📊 " + p.q;
+  box.appendChild(q);
+  const total = p.votes.reduce((a, b) => a + b, 0);
+  p.opts.forEach((opt, i) => {
+    const btn = document.createElement("button");
+    btn.className = "poll-opt" + (p.mine === i ? " mine" : "");
+    const pct = total ? Math.round((p.votes[i] / total) * 100) : 0;
+    const bar = document.createElement("i");
+    bar.className = "poll-bar";
+    bar.style.width = pct + "%";
+    const lbl = document.createElement("span");
+    lbl.textContent = opt;
+    const cnt = document.createElement("span");
+    cnt.className = "poll-n";
+    cnt.textContent = total ? `${p.votes[i]} (${pct}%)` : "";
+    btn.append(bar, lbl, cnt);
+    btn.onclick = () => {
+      if (p.mine >= 0) p.votes[p.mine]--;
+      p.mine = i;
+      p.votes[i]++;
+      saveChats(); renderChat();
+    };
+    box.appendChild(btn);
+  });
+  return box;
+}
+
 function pinBtn(m) {
   const chat = activeChat();
   const pinned = chat && chat.pinned && chat.pinned.includes(m.ts);
@@ -291,6 +328,7 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  if (m.poll) bub.appendChild(pollEl(m.poll));
   bub.querySelectorAll("[data-vary]").forEach((btn) => {
     btn.onclick = async () => {
       btn.disabled = true;
@@ -760,10 +798,28 @@ function checkReminders() {
       if (chat.id === state.activeId) renderChat();
     }
     toast(msg, 6000);
+    if (state.settings.remSound !== false) beep();
     if (window.Notification && Notification.permission === "granted") {
       try { new Notification("زكي ⏰", { body: r.text }); } catch {}
     }
   }
+}
+
+function beep() {
+  try {
+    const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    const tone = (freq, delay) => setTimeout(() => {
+      try {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.15, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.6);
+      } catch {}
+    }, delay);
+    tone(880, 0); tone(1174, 260);
+  } catch {}
 }
 
 /* ---------------- sending ---------------- */
@@ -802,6 +858,14 @@ async function send(text) {
   if (text === "/clear") {
     const chat0 = activeChat();
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
+    return;
+  }
+  if (text.startsWith("/poll")) {
+    const parts = text.slice(5).split("|").map((s) => s.trim()).filter(Boolean);
+    if (parts.length < 3) { toast("اكتب: /poll السؤال | خيار1 | خيار2"); return; }
+    pushUser(`استطلاع: ${parts[0]}`);
+    const opts = parts.slice(1, 6);
+    pushAssistant("", { poll: { q: parts[0], opts, votes: opts.map(() => 0), mine: -1 } });
     return;
   }
   if (text === "/summary" || text === "/لخص") {
@@ -1456,6 +1520,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/export\` — تنزيل المحادثة Markdown
 - \`/clear\` — مسح رسايل المحادثة الحالية
 - \`/summary\` — تلخيص المحادثة الحالية 🗒️
+- \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -1679,6 +1744,7 @@ function init() {
     $("#ttsRateSel").value = String(state.settings.ttsRate || "1");
     $("#imgSizeSel").value = state.settings.imgSize || "1280x960";
     $("#showTsChk").checked = !!state.settings.showTs;
+    $("#remSoundChk").checked = state.settings.remSound !== false;
     $("#settingsPanel").classList.remove("hidden");
   };
   $("#saveSettings").onclick = () => {
@@ -1689,6 +1755,7 @@ function init() {
     state.settings.autoRead = $("#autoReadChk").checked;
     state.settings.showTs = $("#showTsChk").checked;
     state.settings.micLang = $("#micLangSel").value;
+    state.settings.remSound = $("#remSoundChk").checked;
     state.settings.themeMode = $("#themeSel").value;
     state.settings.ttsRate = $("#ttsRateSel").value;
     state.settings.imgSize = $("#imgSizeSel").value;
