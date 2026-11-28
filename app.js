@@ -2246,6 +2246,19 @@ async function send(text) {
     pushAssistant("🎭 تمام! من هلأ بهالمحادثة رح أتصرف هيك: **" + chatP.persona + "**");
     return;
   }
+  if (/^\/(dice|نرد)(\s|$)/.test(text) || /^\/(coin|عملة)$/.test(text) || /^\/(pick|اختار)\s/.test(text)) {
+    pushUser(text);
+    const rnd = (n) => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+    if (/^\/(coin|عملة)$/.test(text)) { pushAssistant("🪙 طلعت **" + (rnd(2) ? "كتابة" : "صورة") + "**"); return; }
+    if (/^\/(pick|اختار)\s/.test(text)) {
+      const opts = text.replace(/^\S+/, "").split(/[,،|]|\sأو\s/).map((x) => x.trim()).filter(Boolean);
+      if (opts.length < 2) { pushAssistant("اكتب خيارين على الأقل مفصولين بفاصلة: /pick بيتزا, برغر, شاورما"); return; }
+      pushAssistant("🎯 اخترتلك: **" + opts[rnd(opts.length)] + "**"); return;
+    }
+    const sides = Math.min(1000, Math.max(2, parseInt(text.replace(/^\S+/, "").trim(), 10) || 6));
+    pushAssistant("🎲 النرد (" + sides + " وجوه): **" + (rnd(sides) + 1) + "**");
+    return;
+  }
   if (text === "/reminders" || text === "/تذكيراتي") {
     pushUser(text);
     const list = [...state.reminders].sort((a, b) => a.at - b.at);
@@ -3072,7 +3085,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
-- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /persona مدرّس صبور — شخصية مخصصة لهالمحادثة فقط (/persona off للإلغاء) 🎭\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /persona مدرّس صبور — شخصية مخصصة لهالمحادثة فقط (/persona off للإلغاء) 🎭\n- /dice 20 نرد · /coin عملة · /pick بيتزا, برغر — اختيار عشوائي 🎲\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
