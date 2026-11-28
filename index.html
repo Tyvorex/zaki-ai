@@ -81,6 +81,7 @@
   </div>
 
   <div id="messages" class="messages"></div>
+    <button id="scrollBottom" class="scroll-bottom hidden" title="انزل لآخر رسالة">⬇</button>
 
   <div id="emptyState" class="empty">
     <div class="logo-big small-glow">ز</div>
@@ -190,6 +191,17 @@
         <option value="auto">تلقائي (حسب جهازك)</option>
       </select>
     </label>
+    <div class="fld">
+      <span>لون الواجهة 🎨</span>
+      <div id="accentRow" class="accent-row">
+        <button class="accent-sw" data-a="#7c3aed" data-b="#06b6d4" style="background:linear-gradient(135deg,#7c3aed,#06b6d4)" title="بنفسجي (الأصلي)"></button>
+        <button class="accent-sw" data-a="#2563eb" data-b="#0ea5e9" style="background:linear-gradient(135deg,#2563eb,#0ea5e9)" title="أزرق"></button>
+        <button class="accent-sw" data-a="#059669" data-b="#84cc16" style="background:linear-gradient(135deg,#059669,#84cc16)" title="أخضر"></button>
+        <button class="accent-sw" data-a="#db2777" data-b="#f472b6" style="background:linear-gradient(135deg,#db2777,#f472b6)" title="وردي"></button>
+        <button class="accent-sw" data-a="#ea580c" data-b="#facc15" style="background:linear-gradient(135deg,#ea580c,#facc15)" title="برتقالي"></button>
+        <button class="accent-sw" data-a="#dc2626" data-b="#f97316" style="background:linear-gradient(135deg,#dc2626,#f97316)" title="أحمر"></button>
+      </div>
+    </div>
     <label class="fld">
       <span>سرعة قراءة الردود 🔊</span>
       <select id="ttsRateSel">
@@ -263,5 +275,6 @@
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
 <script src="app.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+<div id="reactPicker" class="react-picker hidden"></div>
 </body>
 </html>
