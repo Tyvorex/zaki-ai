@@ -240,6 +240,10 @@
       <input type="checkbox" id="remSoundChk">
       <span>صوت عند التذكير 🔔</span>
     </label>
+    <label class="fld check">
+      <input type="checkbox" id="msgSoundChk">
+      <span>صوت لما يوصل رد وأنت بتبويب تاني 🎧</span>
+    </label>
     <label class="fld">
       <span>مفتاح Gemini المجاني</span>
       <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" dir="ltr">
@@ -277,5 +281,6 @@
 <script src="app.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 <div id="reactPicker" class="react-picker hidden"></div>
+<div id="forwardPicker" class="react-picker forward-picker hidden"></div>
 </body>
 </html>
