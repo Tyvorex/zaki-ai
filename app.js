@@ -1188,7 +1188,7 @@ async function generateMusic(spec, onStatus) {
   const nd = noiseBuf.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   const deg = (d, oct) => M.root + SC[((d % 7) + 7) % 7] + 12 * ((oct || 0) + Math.floor(d / 7));
-  const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + d); };
+  const env = (g, t, a, peak, d) => { t = Math.max(0, t); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + d); };
 
   /* --- instrument voices --- */
   const playBuf = (t, buf, vel, dest) => {
@@ -1336,7 +1336,7 @@ async function generateMusic(spec, onStatus) {
       const ch = (barIdx - startBar) < 1 ? chA : chB;
       let d = n.d;
       if (n.bt % 4 === 0) d = ch; // land on chord root on downbeats
-      const t = (startBar * bar) + n.bt * beat + (rnd() - 0.5) * 0.016;
+      const t = Math.max(0, (startBar * bar) + n.bt * beat + (rnd() - 0.5) * 0.016);
       leadPlay(t, deg(d, oct), 0.3 * velMul * (0.85 + rnd() * 0.3), n.ln * beat);
     }
   };
@@ -1965,7 +1965,8 @@ async function runMusicAssistant(spec) {
     m.content = `🎵 جاهزة! مقطوعة **${r.moodName}** على ${r.bpm} BPM — اسمعها أو نزّلها:`;
     saveChats(); renderChat(); renderSidebar();
   } catch (e) {
-    m.content = "⚠️ ما قدرت لحّن هلأ (المتصفح ما بيدعم توليد الصوت). جرّب من كروم أو سفاري محدّث.";
+    if (e && e.message === "no-offline-audio") m.content = "⚠️ المتصفح ما بيدعم توليد الصوت — جرّب كروم أو سفاري محدّث 🎵";
+    else m.content = "⚠️ ما زبط اللحن هالمرة — جرّب نفس الأمر مرة تانية، كل مرة لحن جديد 🎵";
     renderChat();
     renderSidebar();
   }
