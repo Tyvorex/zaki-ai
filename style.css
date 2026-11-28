@@ -321,3 +321,17 @@ pre{position:relative}
 .chat-item.drag-over { outline: 1.5px dashed var(--accent, #7c6cf5); outline-offset: -2px; }
 .chat-item { cursor: grab; }
 .chat-item:active { cursor: grabbing; }
+
+/* ---------- onboarding tour ---------- */
+#tour{position:fixed;inset:0;z-index:300}
+#tourSpot{position:fixed;border-radius:14px;box-shadow:0 0 0 9999px rgba(5,7,13,.82);border:2px solid var(--accent);transition:all .35s ease;pointer-events:none}
+#tourCard{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:14px 16px;box-shadow:0 18px 50px rgba(0,0,0,.55);transition:top .35s ease,left .35s ease}
+#tourCard h3{font-size:16px;margin-bottom:6px}
+#tourCard p{font-size:13.5px;line-height:1.7;color:var(--muted);margin-bottom:10px}
+.tour-nav{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#tourDots{font-size:12px;color:var(--muted)}
+.ghost-btn.small{padding:5px 10px;font-size:12.5px;width:auto}
+/* ---------- per-chat accent ---------- */
+.chat-item .chat-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 6px rgba(0,0,0,.4)}
+/* ---------- sing ---------- */
+.sing-play{margin-top:8px}
