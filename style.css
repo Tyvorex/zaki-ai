@@ -307,3 +307,9 @@ pre{position:relative}
   color:var(--text);border-radius:20px;padding:5px 14px;font-variant-numeric:tabular-nums}
 .timer-chip.done{background:var(--accent);color:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.6}}
+
+/* batch 25: word cloud + swipe */
+.wordcloud-title { grid-column: 1 / -1; margin-top: 14px; font-weight: 700; opacity: 0.85; font-size: 14px; }
+.wordcloud { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; padding: 6px 0; }
+.wordcloud span { font-weight: 600; line-height: 1.2; }
+.bubble { transition: transform 0.18s ease; }
