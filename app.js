@@ -221,8 +221,9 @@ function renderSidebar() {
     prev.className = "prev";
     prev.dir = "auto";
     if (lastM) {
-      const plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
-      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : "");
+      let plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
+      if (/^[{"[]/.test((lastM.content || "").trim())) plain = "";
+      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
       prev.textContent = snippet + (snippet.length >= 46 ? "…" : "");
     }
     prev.textContent += (prev.textContent ? " · " : "") + c.messages.length + " ✉";
@@ -366,6 +367,13 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  if (m.quote) {
+    const q = document.createElement("div");
+    q.className = "quote-chip";
+    q.dir = "auto";
+    q.textContent = "↩ " + (m.quote.role === "user" ? "أنت" : "زكي") + ": " + m.quote.text;
+    bub.prepend(q);
+  }
   if (m.poll) bub.appendChild(pollEl(m.poll));
   bub.querySelectorAll("[data-vary]").forEach((btn) => {
     btn.onclick = async () => {
@@ -412,11 +420,19 @@ function messageEl(m) {
     regen.textContent = "🔁 أعد";
     regen.title = "أعد توليد الرد";
     regen.onclick = () => regenerate(m);
-    acts.append(pinBtn(m), copy, speak, regen);
+    const quote = document.createElement("button");
+    quote.textContent = "↩ رد";
+    quote.title = "رد على هالرسالة";
+    quote.onclick = () => setQuote(m);
+    acts.append(pinBtn(m), quote, copy, speak, regen);
     bub.appendChild(acts);
   } else if (m.role === "user" && m.content) {
     const acts = document.createElement("div");
     acts.className = "msg-actions";
+    const quoteU = document.createElement("button");
+    quoteU.textContent = "↩ رد";
+    quoteU.title = "رد على هالرسالة";
+    quoteU.onclick = () => setQuote(m);
     const edit = document.createElement("button");
     edit.textContent = "✏️ عدّل";
     edit.title = "عدّل الرسالة وأرسلها من جديد (بيمسح الردود اللي بعدها)";
@@ -434,7 +450,7 @@ function messageEl(m) {
       inp.focus();
       toast("عدّلها وأرسلها من جديد ✏️");
     };
-    acts.append(pinBtn(m), edit);
+    acts.append(pinBtn(m), quoteU, edit);
     bub.appendChild(acts);
   }
   return wrap;
@@ -1016,6 +1032,18 @@ async function send(text) {
   await runAssistant();
 }
 
+let pendingQuote = null;
+function setQuote(m) {
+  pendingQuote = { role: m.role, text: (m.content || "").slice(0, 140) };
+  const bar = $("#quoteBar");
+  if (bar) {
+    $("#quoteBarTxt").textContent = (m.role === "user" ? "أنت" : "زكي") + ": " + pendingQuote.text;
+    bar.classList.remove("hidden");
+  }
+  const inp = $("#input"); if (inp) inp.focus();
+}
+function clearQuote() { pendingQuote = null; const bar = $("#quoteBar"); if (bar) bar.classList.add("hidden"); }
+
 function pushUser(content) {
   let chat = activeChat();
   if (!chat) {
@@ -1023,7 +1051,8 @@ function pushUser(content) {
     state.chats.push(chat);
     state.activeId = chat.id;
   }
-  chat.messages.push({ role: "user", content, ts: Date.now() });
+  chat.messages.push({ role: "user", content, ts: Date.now(), ...(pendingQuote ? { quote: pendingQuote } : {}) });
+  clearQuote();
   chat.updated = Date.now();
   saveChats(); renderSidebar(); renderChat();
 }
@@ -1728,6 +1757,19 @@ function renderReminders() {
   }
 }
 
+function dayStreak() {
+  const days = new Set();
+  for (const c of state.chats) for (const m of c.messages) {
+    if (!m.ts) continue;
+    try { days.add(new Date(m.ts).toDateString()); } catch {}
+  }
+  let streak = 0;
+  const d = new Date();
+  if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1);
+  while (days.has(d.toDateString())) { streak++; d.setDate(d.getDate() - 1); }
+  return streak;
+}
+
 function renderStats() {
   const el = $("#statsBody");
   if (!el) return;
@@ -1740,6 +1782,7 @@ function renderStats() {
     ["⭐", "محادثة مثبّتة", state.chats.filter((c) => c.starred).length],
     ["🧠", "معلومة بالذاكرة", state.memory.length],
     ["📝", "ملاحظة", state.notes.length],
+    ["🔥", "يوم متتالي", dayStreak()],
   ];
   el.innerHTML = rows.map(([i, l, n]) => `<div class="stat"><b>${n}</b><span>${i} ${l}</span></div>`).join("");
 }
@@ -1927,6 +1970,7 @@ function init() {
     $("#settingsPanel").classList.add("hidden");
     toast("انحفظت الإعدادات ✅");
   };
+  const qx = $("#quoteBarX"); if (qx) qx.onclick = clearQuote;
   document.querySelectorAll(".closePanel").forEach((b) => (b.onclick = () => b.closest(".panel").classList.add("hidden")));
   document.querySelectorAll(".panel").forEach((p) => p.addEventListener("click", (e) => { if (e.target === p) p.classList.add("hidden"); }));
 
