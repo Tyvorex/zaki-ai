@@ -343,13 +343,8 @@ function messageEl(m) {
     rr.textContent = m.reactions.join(" ");
     bub.appendChild(rr);
   }
-  bub.title = "دبل كلك: ❤️";
-  bub.ondblclick = () => {
-    m.reactions = m.reactions || [];
-    const i = m.reactions.indexOf("❤️");
-    if (i === -1) m.reactions.push("❤️"); else m.reactions.splice(i, 1);
-    saveChats(); renderChat();
-  };
+  bub.title = "دبل كلك: تفاعل";
+  bub.ondblclick = (e) => { e.preventDefault(); openReactPicker(e.clientX, e.clientY, m); };
   if (state.settings.showTs && m.ts) {
     const tsEl = document.createElement("div");
     tsEl.className = "msg-ts";
@@ -423,6 +418,73 @@ function renderImages(m) {
   return m.images.map((p) =>
     `<div class="gen-wrap"><img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة"><div class="gen-acts"><button data-vary="${String(p.prompt).replace(/"/g, "&quot;")}">🔁 نسخة تانية</button><a href="${IMAGE_URL(p.prompt, p.seed)}" target="_blank" rel="noopener">🔍 بالحجم الكامل</a></div></div>`
   ).join("");
+}
+
+const REACT_EMOJIS = ["❤️", "👍", "😂", "🔥", "😮", "😢"];
+let reactTarget = null;
+function openReactPicker(x, y, m) {
+  const p = $("#reactPicker");
+  if (!p) return;
+  reactTarget = m;
+  p.innerHTML = "";
+  REACT_EMOJIS.forEach((em) => {
+    const b = document.createElement("button");
+    b.textContent = em;
+    b.onclick = () => {
+      if (reactTarget) {
+        reactTarget.reactions = reactTarget.reactions || [];
+        const i = reactTarget.reactions.indexOf(em);
+        if (i === -1) reactTarget.reactions.push(em); else reactTarget.reactions.splice(i, 1);
+        saveChats(); renderChat();
+      }
+      closeReactPicker();
+    };
+    p.appendChild(b);
+  });
+  p.classList.remove("hidden");
+  const pw = 220, ph = 50;
+  p.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, x - pw / 2)) + "px";
+  p.style.top = Math.max(8, y - ph - 14) + "px";
+}
+function closeReactPicker() { const p = $("#reactPicker"); if (p) p.classList.add("hidden"); reactTarget = null; }
+document.addEventListener("click", (e) => { const p = $("#reactPicker"); if (p && !p.classList.contains("hidden") && !p.contains(e.target)) closeReactPicker(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeReactPicker(); });
+
+function applyAccent() {
+  const acc = state.settings.accent;
+  const root = document.documentElement;
+  if (acc && acc.a && acc.b) {
+    root.style.setProperty("--accent", acc.a);
+    root.style.setProperty("--accent2", acc.b);
+    root.style.setProperty("--grad", `linear-gradient(135deg,${acc.a},${acc.b})`);
+  } else {
+    root.style.removeProperty("--accent");
+    root.style.removeProperty("--accent2");
+    root.style.removeProperty("--grad");
+  }
+  document.querySelectorAll(".accent-sw").forEach((s) => {
+    s.classList.toggle("sel", !!(acc && s.dataset.a === acc.a && s.dataset.b === acc.b));
+  });
+}
+
+function initAccentPicker() {
+  document.querySelectorAll(".accent-sw").forEach((s) => {
+    s.onclick = () => {
+      state.settings.accent = { a: s.dataset.a, b: s.dataset.b };
+      applyAccent();
+    };
+  });
+}
+
+function initScrollBottom() {
+  const box = $("#messages");
+  const btn = $("#scrollBottom");
+  if (!box || !btn) return;
+  box.addEventListener("scroll", () => {
+    const up = box.scrollHeight - box.scrollTop - box.clientHeight > 320;
+    btn.classList.toggle("hidden", !up);
+  });
+  btn.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
 }
 
 function scrollBottom() {
@@ -1552,7 +1614,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-ودبل كلك على أي رسالة لتحط ❤️ عليها!
+ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -1824,6 +1886,9 @@ function init() {
   renderChat();
   updateModeChip();
   applyTheme();
+  applyAccent();
+  initAccentPicker();
+  initScrollBottom();
   applyFontSize();
   checkReminders();
   setInterval(checkReminders, 15000);
