@@ -250,3 +250,16 @@ pre{position:relative}
 .stat b{font-size:20px;display:block;margin-bottom:2px}
 .stat span{font-size:12px;color:var(--muted)}
 .reactions{margin-top:4px;font-size:14px}
+
+.accent-row{display:flex;gap:8px;margin-top:6px}
+.accent-sw{width:34px;height:34px;border-radius:10px;border:2px solid transparent;cursor:pointer;padding:0}
+.accent-sw.sel{border-color:var(--text);box-shadow:0 0 0 2px var(--panel)}
+.scroll-bottom{position:fixed;bottom:110px;inset-inline-start:18px;width:38px;height:38px;border-radius:50%;
+  background:var(--accent);color:#fff;border:none;font-size:17px;cursor:pointer;z-index:40;
+  box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:.92}
+.scroll-bottom.hidden{display:none}
+.react-picker{position:fixed;z-index:150;background:var(--panel);border:1px solid var(--border);border-radius:14px;
+  padding:6px 8px;display:flex;gap:4px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.react-picker.hidden{display:none}
+.react-picker button{background:none;border:none;font-size:20px;cursor:pointer;padding:4px 6px;border-radius:8px}
+.react-picker button:hover{background:var(--bg2)}
