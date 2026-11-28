@@ -349,3 +349,15 @@ pre{position:relative}
 .select-bar span{flex:1;color:var(--muted)}
 .chat-item .pick{margin-inline-end:6px;accent-color:var(--accent);width:16px;height:16px;flex-shrink:0}
 .chat-item.sel{outline:2px solid var(--accent);color:var(--text)}
+
+/* batch 31: poll close + shortcuts overlay */
+.poll-foot{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--muted)}
+.poll-winner{margin-top:8px;font-size:13.5px;font-weight:700;color:var(--accent2)}
+.poll-opt.off{pointer-events:none;opacity:.75}
+.shortcuts-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:60}
+.shortcuts-overlay.hidden{display:none}
+.shortcuts-card{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px 24px;width:min(360px,90vw)}
+.shortcuts-card h3{margin:0 0 12px;font-size:16px}
+.sc-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;color:var(--muted)}
+.sc-row b{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--text);white-space:nowrap}
+.sc-close{margin-top:14px;width:100%}
