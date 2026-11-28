@@ -204,11 +204,11 @@ function effectiveProvider() {
 }
 
 /* ---------------- providers ---------------- */
-async function* pollinationsStream(messages, signal) {
+async function* pollinationsStream(messages, signal, jsonMode) {
   const res = await fetch(POLLINATIONS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, model: "openai", stream: true }),
+    body: JSON.stringify({ messages, model: "openai", stream: true, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }),
     signal,
   });
   const ctype = res.headers.get("content-type") || "";
@@ -244,7 +244,7 @@ async function* pollinationsStream(messages, signal) {
   }
 }
 
-async function* geminiStream(messages, signal) {
+async function* geminiStream(messages, signal, jsonMode) {
   const key = state.settings.geminiKey.trim();
   const model = (state.settings.geminiModel || "gemini-2.5-flash").trim();
   const sys = messages.find((m) => m.role === "system");
@@ -259,7 +259,7 @@ async function* geminiStream(messages, signal) {
     body: JSON.stringify({
       contents,
       systemInstruction: sys ? { parts: [{ text: sys.content }] } : undefined,
-      generationConfig: { temperature: 0.8, maxOutputTokens: 4096 },
+      generationConfig: { temperature: 0.8, maxOutputTokens: 4096, ...(jsonMode ? { responseMimeType: "application/json" } : {}) },
     }),
     signal,
   });
@@ -292,8 +292,8 @@ async function* geminiStream(messages, signal) {
   }
 }
 
-function streamChat(messages, signal) {
-  return effectiveProvider() === "gemini" ? geminiStream(messages, signal) : pollinationsStream(messages, signal);
+function streamChat(messages, signal, jsonMode) {
+  return effectiveProvider() === "gemini" ? geminiStream(messages, signal, jsonMode) : pollinationsStream(messages, signal, jsonMode);
 }
 
 /* one non-streaming helper call (memory extraction, titles) */
@@ -665,7 +665,7 @@ async function runAgent() {
   for (let n = 0; n < AGENT_MAX_STEPS && finalText === null && !failed; n++) {
     let out = "";
     try {
-      const gen = streamChat(convo, state.abort.signal);
+      const gen = streamChat(convo, state.abort.signal, true);
       for await (const tok of gen) if (tok.content) out += tok.content;
     } catch (e) {
       if (e.rateLimit) {
