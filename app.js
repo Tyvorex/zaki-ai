@@ -1,0 +1,635 @@
+/* ============================================================
+   زكي ZAKI — free AI chat agent, fully client-side.
+   Providers: Pollinations (keyless, free) + Gemini (free key).
+   No server, no tracking. Everything lives in localStorage.
+   ============================================================ */
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+
+const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen" };
+const POLLINATIONS_URL = "https://text.pollinations.ai/";
+const IMAGE_URL = (prompt, seed) =>
+  `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=768&nologo=true&seed=${seed}`;
+
+const SYSTEM_PROMPT = `You are ZAKI (زكي), a sharp, witty and genuinely helpful AI assistant. You speak fluent Levantine Arabic and English. Always reply in the language the user writes in; when they write Arabic, use warm colloquial Levantine (شامي) unless they ask for formal Arabic.
+
+Personality: direct, friendly, a bit playful, never robotic. No filler openers. Admit what you don't know.
+
+Capabilities you actually have (use them, don't just describe them):
+1. IMAGE GENERATION — when the user asks for a picture/drawing, include a line exactly like:
+[IMAGE: detailed english prompt here]
+Describe the scene richly in the prompt. The app renders it automatically.
+2. WIKIPEDIA LOOKUP — when you are unsure about a fact, or the user asks about something current or specific, output a line exactly like:
+[WIKI: search query]
+The app will fetch the summary and show it to you in a follow-up message; then you answer. Never invent facts you could look up.
+3. MEMORY — facts about the user are listed below. Use them naturally; never recite the list back unless asked.
+
+Formatting: use Markdown (headings, lists, code blocks with language, tables). Keep casual chat short; go deep when asked.
+
+Known facts about the user:
+{MEMORY}`;
+
+/* ---------------- state ---------------- */
+const state = {
+  chats: [],
+  activeId: null,
+  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash" },
+  memory: [],
+  sending: false,
+  abort: null,
+};
+
+/* ---------------- persistence ---------------- */
+function load() {
+  try { state.chats = JSON.parse(localStorage.getItem(LS.chats)) || []; } catch { state.chats = []; }
+  try { Object.assign(state.settings, JSON.parse(localStorage.getItem(LS.settings)) || {}); } catch {}
+  try { state.memory = JSON.parse(localStorage.getItem(LS.memory)) || []; } catch { state.memory = []; }
+}
+function saveChats() { localStorage.setItem(LS.chats, JSON.stringify(state.chats)); }
+function saveSettings() { localStorage.setItem(LS.settings, JSON.stringify(state.settings)); }
+function saveMemory() { localStorage.setItem(LS.memory, JSON.stringify(state.memory)); }
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const activeChat = () => state.chats.find((c) => c.id === state.activeId) || null;
+const hasArabic = (t) => /[؀-ۿ]/.test(t);
+
+/* ---------------- UI helpers ---------------- */
+function toast(msg, ms = 3200) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+function md(text) {
+  const html = DOMPurify.sanitize(marked.parse(text || ""), { ADD_ATTR: ["target"] });
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  tpl.querySelectorAll("pre code").forEach((c) => { try { hljs.highlightElement(c); } catch {} });
+  tpl.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
+  return tpl.innerHTML;
+}
+
+function detectDir(el, text) { el.setAttribute("dir", hasArabic(text) ? "rtl" : "ltr"); }
+
+/* ---------------- chat rendering ---------------- */
+function renderSidebar() {
+  const list = $("#chatList");
+  list.innerHTML = "";
+  for (const c of [...state.chats].sort((a, b) => b.updated - a.updated)) {
+    const div = document.createElement("div");
+    div.className = "chat-item" + (c.id === state.activeId ? " active" : "");
+    const title = document.createElement("span");
+    title.className = "t";
+    title.textContent = c.title || "محادثة";
+    title.dir = "auto";
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "🗑";
+    del.title = "حذف";
+    del.onclick = (e) => {
+      e.stopPropagation();
+      state.chats = state.chats.filter((x) => x.id !== c.id);
+      if (state.activeId === c.id) state.activeId = null;
+      saveChats(); renderSidebar(); renderChat();
+    };
+    div.append(title, del);
+    div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
+    list.appendChild(div);
+  }
+  $("#memCount").textContent = state.memory.length;
+}
+
+function renderChat() {
+  const box = $("#messages");
+  box.innerHTML = "";
+  const chat = activeChat();
+  $("#emptyState").style.display = chat && chat.messages.length ? "none" : "flex";
+  box.style.display = chat && chat.messages.length ? "block" : "none";
+  if (!chat) return;
+  for (const m of chat.messages) if (!m.hidden) box.appendChild(messageEl(m));
+  scrollBottom();
+}
+
+function messageEl(m) {
+  const wrap = document.createElement("div");
+  wrap.className = `msg ${m.role}`;
+  const av = document.createElement("div");
+  av.className = "avatar";
+  av.textContent = m.role === "user" ? "👤" : "ز";
+  const bub = document.createElement("div");
+  bub.className = "bubble";
+  detectDir(bub, m.content);
+  bub.innerHTML = md(m.content) + renderImages(m);
+  wrap.append(av, bub);
+  if (m.role === "assistant" && m.content) {
+    const acts = document.createElement("div");
+    acts.className = "msg-actions";
+    const copy = document.createElement("button");
+    copy.textContent = "📋 نسخ";
+    copy.onclick = () => { navigator.clipboard.writeText(m.content); toast("اتنسخت ✅"); };
+    const speak = document.createElement("button");
+    speak.textContent = "🔊 اسمع";
+    speak.onclick = () => speakText(m.content);
+    acts.append(copy, speak);
+    bub.appendChild(acts);
+  }
+  return wrap;
+}
+
+function renderImages(m) {
+  if (!m.images || !m.images.length) return "";
+  return m.images.map((p) =>
+    `<img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة">`
+  ).join("");
+}
+
+function scrollBottom() {
+  const box = $("#messages");
+  requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+}
+
+function updateModeChip() {
+  const chip = $("#modeChip");
+  const useGemini = effectiveProvider() === "gemini";
+  chip.textContent = useGemini ? "🚀 Gemini ذكي" : "⚡ فوري مجاني";
+  chip.classList.toggle("smart", useGemini);
+}
+
+function effectiveProvider() {
+  const p = state.settings.provider;
+  if (p === "gemini") return state.settings.geminiKey ? "gemini" : "pollinations";
+  if (p === "pollinations") return "pollinations";
+  return state.settings.geminiKey ? "gemini" : "pollinations";
+}
+
+/* ---------------- providers ---------------- */
+async function* pollinationsStream(messages, signal) {
+  const res = await fetch(POLLINATIONS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages, model: "openai", stream: true }),
+    signal,
+  });
+  const ctype = res.headers.get("content-type") || "";
+  if (!res.ok || !ctype.includes("text/event-stream")) {
+    const text = await res.text();
+    const wait = /wait (\d+) seconds/i.exec(text);
+    const err = new Error(text.slice(0, 200));
+    err.rateLimit = wait ? parseInt(wait[1], 10) : 45;
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s.startsWith("data:")) continue;
+      const data = s.slice(5).trim();
+      if (data === "[DONE]") return;
+      try {
+        const j = JSON.parse(data);
+        const d = j.choices && j.choices[0] && j.choices[0].delta;
+        if (!d) continue;
+        if (d.reasoning) yield { reasoning: d.reasoning };
+        if (d.content) yield { content: d.content };
+      } catch {}
+    }
+  }
+}
+
+async function* geminiStream(messages, signal) {
+  const key = state.settings.geminiKey.trim();
+  const model = (state.settings.geminiModel || "gemini-2.5-flash").trim();
+  const sys = messages.find((m) => m.role === "system");
+  const contents = messages.filter((m) => m.role !== "system").map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: m.content }],
+  }));
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents,
+      systemInstruction: sys ? { parts: [{ text: sys.content }] } : undefined,
+      generationConfig: { temperature: 0.8, maxOutputTokens: 4096 },
+    }),
+    signal,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    const err = new Error("Gemini error " + res.status);
+    err.gemini = true;
+    err.status = res.status;
+    err.detail = text.slice(0, 300);
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s.startsWith("data:")) continue;
+      try {
+        const j = JSON.parse(s.slice(5).trim());
+        const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+        if (parts) for (const p of parts) if (p.text) yield { content: p.text };
+      } catch {}
+    }
+  }
+}
+
+function streamChat(messages, signal) {
+  return effectiveProvider() === "gemini" ? geminiStream(messages, signal) : pollinationsStream(messages, signal);
+}
+
+/* one non-streaming helper call (memory extraction, titles) */
+async function callOnce(messages) {
+  let text = "";
+  const gen = streamChat(messages);
+  for await (const tok of gen) if (tok.content) text += tok.content;
+  return text;
+}
+
+/* ---------------- memory ---------------- */
+let msgsSinceExtract = 0;
+async function maybeExtractMemory(chat) {
+  msgsSinceExtract++;
+  if (msgsSinceExtract < 5) return;
+  msgsSinceExtract = 0;
+  const recent = chat.messages.slice(-12).map((m) => `${m.role}: ${m.content}`).join("\n").slice(0, 4000);
+  try {
+    const out = await callOnce([
+      { role: "system", content: "You maintain a JSON memory of durable facts about the user (name, language, preferences, projects, goals). Merge new facts, drop contradicted ones, max 20 items, each under 15 words, write facts in Arabic when the user speaks Arabic. Output ONLY a JSON array of strings. If nothing durable, output the current list unchanged." },
+      { role: "user", content: `Current memory:\n${JSON.stringify(state.memory)}\n\nRecent conversation:\n${recent}` },
+    ]);
+    const match = out.match(/\[[\s\S]*\]/);
+    if (match) {
+      const arr = JSON.parse(match[0]);
+      if (Array.isArray(arr)) {
+        state.memory = arr.filter((x) => typeof x === "string").slice(0, 20);
+        saveMemory(); renderSidebar();
+      }
+    }
+  } catch { /* silent — memory is best-effort */ }
+}
+
+/* ---------------- tools (image / wiki) ---------------- */
+function extractTags(text) {
+  const images = [];
+  const wikis = [];
+  let clean = text;
+  clean = clean.replace(/\[IMAGE:\s*([^\]\n]+)\]/gi, (_, p) => { images.push(p.trim()); return ""; });
+  clean = clean.replace(/\[WIKI:\s*([^\]\n]+)\]/gi, (_, q) => { wikis.push(q.trim()); return ""; });
+  return { clean: clean.trim(), images, wikis };
+}
+
+async function wikiLookup(query) {
+  for (const lang of ["ar", "en"]) {
+    try {
+      const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query)}`);
+      if (res.ok) {
+        const j = await res.json();
+        if (j.extract) return { lang, title: j.title, extract: j.extract, url: j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/* ---------------- sending ---------------- */
+function buildMessages(chat) {
+  const mem = state.memory.length ? state.memory.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(لا شيء بعد — nothing yet)";
+  const sys = SYSTEM_PROMPT.replace("{MEMORY}", mem);
+  const history = chat.messages.slice(-20).map((m) => ({ role: m.role, content: m.content }));
+  return [{ role: "system", content: sys }, ...history];
+}
+
+async function send(text) {
+  text = (text || "").trim();
+  if (!text || state.sending) return;
+
+  if (text.startsWith("/imagine")) {
+    const prompt = text.slice(8).trim();
+    if (!prompt) { toast("اكتب وصف الصورة بعد /imagine"); return; }
+    pushUser(`ارسم: ${prompt}`);
+    pushAssistant("", { images: [{ prompt, seed: Math.floor(Math.random() * 1e6) }] });
+    return;
+  }
+  if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
+  if (text === "/export") { exportChat(); return; }
+
+  pushUser(text);
+  await runAssistant();
+}
+
+function pushUser(content) {
+  let chat = activeChat();
+  if (!chat) {
+    chat = { id: uid(), title: content.slice(0, 40), messages: [], updated: Date.now() };
+    state.chats.push(chat);
+    state.activeId = chat.id;
+  }
+  chat.messages.push({ role: "user", content, ts: Date.now() });
+  chat.updated = Date.now();
+  saveChats(); renderSidebar(); renderChat();
+}
+
+function pushAssistant(content, extra = {}) {
+  const chat = activeChat();
+  const m = { role: "assistant", content, ts: Date.now(), ...extra };
+  chat.messages.push(m);
+  chat.updated = Date.now();
+  saveChats(); renderSidebar(); renderChat();
+  return m;
+}
+
+async function runAssistant() {
+  const chat = activeChat();
+  if (!chat) return;
+  state.sending = true;
+  $("#sendBtn").disabled = true;
+
+  // streaming bubble
+  const box = $("#messages");
+  const wrap = document.createElement("div");
+  wrap.className = "msg assistant";
+  wrap.innerHTML = `<div class="avatar">ز</div><div class="bubble"><div class="thinking hidden"><summary></summary></div><div class="stream"><span class="typing"><i></i><i></i><i></i></span></div></div>`;
+  box.appendChild(wrap); scrollBottom();
+  const streamEl = wrap.querySelector(".stream");
+  const thinkEl = wrap.querySelector(".thinking");
+
+  state.abort = new AbortController();
+  let full = "", thinking = "", failed = null;
+  try {
+    const gen = streamChat(buildMessages(chat), state.abort.signal);
+    for await (const tok of gen) {
+      if (tok.reasoning) {
+        thinking += tok.reasoning;
+        thinkEl.classList.remove("hidden");
+        thinkEl.innerHTML = `<details><summary>🧠 عم يفكّر…</summary><div dir="auto"></div></details>`;
+        thinkEl.querySelector("div").textContent = thinking.slice(-1500);
+        scrollBottom();
+      }
+      if (tok.content) {
+        full += tok.content;
+        streamEl.innerHTML = md(full);
+        detectDir(streamEl, full);
+        scrollBottom();
+      }
+    }
+  } catch (e) {
+    failed = e;
+  }
+
+  if (failed) {
+    wrap.remove();
+    if (failed.rateLimit) {
+      scheduleLimitRetry(failed.rateLimit);
+      toast(`الوضع المجاني المشترك مشغول — بكمل تلقائياً بعد ${failed.rateLimit} ثانية`);
+    } else if (failed.gemini) {
+      pushAssistant(`⚠️ مفتاح Gemini مش شغال (خطأ ${failed.status || ""}). جرّب تمسحه من ⚙️ الإعدادات وترجع للوضع الفوري، أو تتأكد من المفتاح والموديل.`);
+      toast("مشكلة بمفتاح Gemini");
+    } else if (failed.name !== "AbortError") {
+      pushAssistant("⚠️ صار خطأ بالاتصال. جرّب مرة تانية بعد شوي.");
+    }
+    finishSend();
+    return;
+  }
+
+  // tags: images + wiki
+  const { clean, images, wikis } = extractTags(full);
+  const m = pushAssistant(clean || full, images.length ? { images: images.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) })) } : {});
+  wrap.remove();
+  renderChat();
+
+  if (wikis.length) {
+    const w = await wikiLookup(wikis[0]);
+    if (w) {
+      chat.messages.push({ role: "user", content: `[نتيجة ويكيبيديا عن "${w.title}"]: ${w.extract} (المصدر: ${w.url})`, ts: Date.now(), hidden: true });
+      // show the lookup as a small assistant note instead of raw user msg
+      chat.messages.pop();
+      pushAssistant(`🔎 بحثت بويكيبيديا عن *${w.title}*…`);
+      await runAssistantFollowup(`معلومات من ويكيبيديا (${w.title}):\n${w.extract}\nالمصدر: ${w.url}\n\nهلأ جاوب المستخدم بشكل طبيعي بناءً على هالمعلومات، واذكر المصدر بشكل خفيف.`);
+    }
+  }
+
+  maybeExtractMemory(chat);
+  finishSend();
+}
+
+async function runAssistantFollowup(contextMsg) {
+  const chat = activeChat();
+  if (!chat) return;
+  chat.messages.push({ role: "user", content: contextMsg, ts: Date.now(), hidden: true });
+  saveChats();
+
+  const box = $("#messages");
+  const wrap = document.createElement("div");
+  wrap.className = "msg assistant";
+  wrap.innerHTML = `<div class="avatar">ز</div><div class="bubble"><div class="stream"><span class="typing"><i></i><i></i><i></i></span></div></div>`;
+  box.appendChild(wrap); scrollBottom();
+  const streamEl = wrap.querySelector(".stream");
+
+  let full = "";
+  try {
+    const msgs = buildMessages(chat);
+    const gen = streamChat(msgs, state.abort.signal);
+    for await (const tok of gen) {
+      if (tok.content) {
+        full += tok.content;
+        streamEl.innerHTML = md(full);
+        detectDir(streamEl, full);
+        scrollBottom();
+      }
+    }
+  } catch {}
+  wrap.remove();
+  if (full) {
+    const { clean, images } = extractTags(full);
+    pushAssistant(clean || full, images.length ? { images: images.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) })) } : {});
+  } else {
+    pushAssistant("⚠️ ما قدرت أكمّل البحث هلأ (الحد المجاني للوضع الفوري). اسألني مرة تانية بعد دقيقة، أو فعّل مفتاح Gemini من ⚙️ الإعدادات.");
+  }
+}
+
+function finishSend() {
+  state.sending = false;
+  $("#sendBtn").disabled = false;
+  $("#input").focus();
+}
+
+/* ---------------- rate limit countdown ---------------- */
+let pendingRetry = null;
+function scheduleLimitRetry(seconds) {
+  const bar = $("#limitBar"), sec = $("#limitSec");
+  bar.classList.remove("hidden");
+  let left = Math.max(5, seconds);
+  sec.textContent = left;
+  clearInterval(pendingRetry);
+  pendingRetry = setInterval(() => {
+    left--;
+    sec.textContent = left;
+    if (left <= 0) {
+      clearInterval(pendingRetry);
+      bar.classList.add("hidden");
+      runAssistant();
+    }
+  }, 1000);
+}
+
+/* ---------------- voice ---------------- */
+let recog = null;
+function toggleMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast("المتصفح ما بيدعم الإدخال الصوتي — جرّب Chrome"); return; }
+  if (recog) { recog.stop(); recog = null; $("#micBtn").style.color = ""; return; }
+  recog = new SR();
+  recog.lang = "ar-SA";
+  recog.interimResults = true;
+  recog.onresult = (e) => {
+    const t = [...e.results].map((r) => r[0].transcript).join("");
+    $("#input").value = t;
+    autosize();
+  };
+  recog.onend = () => { recog = null; $("#micBtn").style.color = ""; };
+  recog.onerror = () => { recog = null; $("#micBtn").style.color = ""; };
+  $("#micBtn").style.color = "#ff6b6b";
+  recog.start();
+  toast("🎙️ عم سمعك… احكي");
+}
+
+function speakText(text) {
+  const u = new SpeechSynthesisUtterance(text.replace(/[#*`\[\]]/g, " ").slice(0, 800));
+  u.lang = hasArabic(text) ? "ar-SA" : "en-US";
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+/* ---------------- export ---------------- */
+function exportChat() {
+  const chat = activeChat();
+  if (!chat) { toast("مافي محادثة"); return; }
+  const body = chat.messages.map((m) => `## ${m.role === "user" ? "أنت" : "زكي"}\n\n${m.content}\n`).join("\n");
+  const blob = new Blob([`# ${chat.title}\n\n${body}`], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `zaki-${chat.id}.md`;
+  a.click();
+}
+
+/* ---------------- panels ---------------- */
+function renderMemory() {
+  const ul = $("#memoryList");
+  ul.innerHTML = "";
+  if (!state.memory.length) {
+    ul.innerHTML = `<li class="empty-mem">لسا ما بعرف عنك شي — احكيلي عن حالك 🙂</li>`;
+    return;
+  }
+  state.memory.forEach((m, i) => {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = m; span.dir = "auto";
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.onclick = () => { state.memory.splice(i, 1); saveMemory(); renderMemory(); renderSidebar(); };
+    li.append(span, del);
+    ul.appendChild(li);
+  });
+}
+
+/* ---------------- sidebar mobile ---------------- */
+function closeSide() { $("#sidebar").classList.remove("open"); $("#sideBackdrop").classList.add("hidden"); }
+
+/* ---------------- input ---------------- */
+function autosize() {
+  const ta = $("#input");
+  ta.style.height = "auto";
+  ta.style.height = Math.min(160, ta.scrollHeight) + "px";
+}
+
+/* ---------------- init ---------------- */
+function init() {
+  load();
+
+  if (!localStorage.getItem(LS.seen)) $("#welcome").classList.remove("hidden");
+  $("#welcomeStart").onclick = () => {
+    localStorage.setItem(LS.seen, "1");
+    $("#welcome").classList.add("hidden");
+  };
+
+  $("#newChat").onclick = () => { state.activeId = null; renderSidebar(); renderChat(); closeSide(); $("#input").focus(); };
+  $("#sendBtn").onclick = () => {
+    if (state.sending) { toast("استنى ردّي الأول…"); return; }
+    const v = $("#input").value; $("#input").value = ""; autosize(); send(v);
+  };
+  $("#input").addEventListener("input", autosize);
+  $("#input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (state.sending) { toast("استنى ردّي الأول…"); return; }
+      const v = $("#input").value; $("#input").value = ""; autosize(); send(v);
+    }
+  });
+
+  document.querySelectorAll(".sug").forEach((b) => (b.onclick = () => send(b.textContent.trim())));
+
+  $("#micBtn").onclick = toggleMic;
+  $("#exportBtn").onclick = exportChat;
+  $("#attachBtn").onclick = () => $("#fileInput").click();
+  $("#fileInput").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > 100_000) { toast("الملف كبير — الحد 100KB"); return; }
+    const txt = await f.text();
+    const cur = $("#input").value;
+    $("#input").value = `${cur ? cur + "\n" : ""}محتوى الملف ${f.name}:\n\`\`\`\n${txt.slice(0, 20000)}\n\`\`\`\n`;
+    autosize();
+    e.target.value = "";
+    toast("انرفق الملف 📎");
+  };
+
+  $("#memoryBtn").onclick = () => { renderMemory(); $("#memoryPanel").classList.remove("hidden"); };
+  $("#clearMemory").onclick = () => { state.memory = []; saveMemory(); renderMemory(); renderSidebar(); };
+  $("#settingsBtn").onclick = () => {
+    $("#providerSel").value = state.settings.provider;
+    $("#geminiKey").value = state.settings.geminiKey;
+    $("#geminiModel").value = state.settings.geminiModel;
+    $("#settingsPanel").classList.remove("hidden");
+  };
+  $("#saveSettings").onclick = () => {
+    state.settings.provider = $("#providerSel").value;
+    state.settings.geminiKey = $("#geminiKey").value.trim();
+    state.settings.geminiModel = $("#geminiModel").value.trim() || "gemini-2.5-flash";
+    saveSettings(); updateModeChip();
+    $("#settingsPanel").classList.add("hidden");
+    toast("انحفظت الإعدادات ✅");
+  };
+  document.querySelectorAll(".closePanel").forEach((b) => (b.onclick = () => b.closest(".panel").classList.add("hidden")));
+  document.querySelectorAll(".panel").forEach((p) => p.addEventListener("click", (e) => { if (e.target === p) p.classList.add("hidden"); }));
+
+  $("#menuBtn").onclick = () => { $("#sidebar").classList.add("open"); $("#sideBackdrop").classList.remove("hidden"); };
+  $("#sideBackdrop").onclick = closeSide;
+
+  marked.setOptions({ breaks: true });
+  renderSidebar();
+  renderChat();
+  updateModeChip();
+}
+
+document.addEventListener("DOMContentLoaded", init);
