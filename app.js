@@ -276,6 +276,12 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  if (state.settings.showTs && m.ts) {
+    const tsEl = document.createElement("div");
+    tsEl.className = "msg-ts";
+    try { tsEl.textContent = new Date(m.ts).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" }); } catch {}
+    bub.appendChild(tsEl);
+  }
   if (m.videoShots && m.videoShots.length) {
     const regenV = document.createElement("button");
     regenV.className = "chip smart video-regen";
@@ -706,6 +712,13 @@ async function send(text) {
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
     return;
   }
+  if (text === "/summary" || text === "/لخص") {
+    const sc = activeChat();
+    if (!sc || !sc.messages.length) { toast("مافي رسايل للتلخيص بعد"); return; }
+    pushUser(text);
+    await runAssistantFollowup("لخّص المحادثة السابقة بنقاط قصيرة واضحة بالعربي: أهم المواضيع، أي قرارات، وأي مهام أو التزامات اتذكرت.");
+    return;
+  }
   if (text.startsWith("/note")) {
     const note = text.slice(5).trim();
     if (!note) { renderNotes(); $("#notesPanel").classList.remove("hidden"); return; }
@@ -749,8 +762,7 @@ function pushAssistant(content, extra = {}) {
 async function runAssistant() {
   const chat = activeChat();
   if (!chat) return;
-  state.sending = true;
-  $("#sendBtn").disabled = true;
+  setSendingUI(true);
 
   // streaming bubble
   const box = $("#messages");
@@ -792,7 +804,10 @@ async function runAssistant() {
     } else if (failed.gemini) {
       pushAssistant(`⚠️ مفتاح Gemini مش شغال (خطأ ${failed.status || ""}). جرّب تمسحه من ⚙️ الإعدادات وترجع للوضع الفوري، أو تتأكد من المفتاح والموديل.`);
       toast("مشكلة بمفتاح Gemini");
-    } else if (failed.name !== "AbortError") {
+    } else if (failed.name === "AbortError") {
+      const kept = (full || "").trim();
+      if (kept) { const t = extractTags(kept); pushAssistant((t.clean || kept) + "\n\n*⏹ توقّف الرد*"); }
+    } else {
       pushAssistant("⚠️ صار خطأ بالاتصال. جرّب مرة تانية بعد شوي.");
     }
     finishSend();
@@ -857,8 +872,7 @@ async function runAssistantFollowup(contextMsg) {
 
 async function runVideoAssistant(shots) {
   const m = pushAssistant("🎬 عم جهّز الفيديو…");
-  state.sending = true;
-  $("#sendBtn").disabled = true;
+  setSendingUI(true);
   try {
     const blob = await generateVideo(shots, (s) => { m.content = "🎬 " + s; renderChat(); });
     m.content = "🎬 جهز الفيديو! شغّله أو نزّله:";
@@ -874,9 +888,17 @@ async function runVideoAssistant(shots) {
   finishSend();
 }
 
+function setSendingUI(on) {
+  const b = $("#sendBtn");
+  state.sending = on;
+  b.disabled = false;
+  if (on) { b.textContent = "⏹"; b.title = "أوقف الرد"; b.classList.add("stopping"); }
+  else { b.textContent = "➤"; b.title = "إرسال"; b.classList.remove("stopping"); }
+}
+
 function finishSend() {
-  state.sending = false;
-  $("#sendBtn").disabled = false;
+  setSendingUI(false);
+  state.abort = null;
   $("#input").focus();
 }
 
@@ -1103,8 +1125,7 @@ function waitWithCountdown(seconds, statusEl) {
 async function runAgent() {
   const chat = activeChat();
   if (!chat) return;
-  state.sending = true;
-  $("#sendBtn").disabled = true;
+  setSendingUI(true);
   state.abort = new AbortController();
 
   const box = $("#messages");
@@ -1284,6 +1305,34 @@ function exportChat() {
   a.click();
 }
 
+function exportBackup() {
+  const data = { app: "zaki-backup", version: 1, ts: Date.now(), chats: state.chats, notes: state.notes, memory: state.memory };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `zaki-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  toast("انزّلت النسخة الاحتياطية ⬇");
+}
+
+function importBackup(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const data = JSON.parse(r.result);
+      if (!data || data.app !== "zaki-backup" || !Array.isArray(data.chats)) throw new Error("bad");
+      state.chats = data.chats;
+      state.notes = Array.isArray(data.notes) ? data.notes : [];
+      state.memory = Array.isArray(data.memory) ? data.memory : [];
+      state.activeId = null;
+      saveChats(); saveNotes(); saveMemory();
+      renderSidebar(); renderChat();
+      toast("اتستعادت النسخة الاحتياطية ✅");
+    } catch { toast("الملف مو نسخة زكي صالحة ⚠️"); }
+  };
+  r.readAsText(file);
+}
+
 /* ---------------- notes ---------------- */
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
@@ -1292,6 +1341,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
 - \`/clear\` — مسح رسايل المحادثة الحالية
+- \`/summary\` — تلخيص المحادثة الحالية 🗒️
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -1369,7 +1419,7 @@ function init() {
 
   $("#newChat").onclick = () => { state.activeId = null; renderSidebar(); renderChat(); closeSide(); $("#input").focus(); };
   $("#sendBtn").onclick = () => {
-    if (state.sending) { toast("استنى ردّي الأول…"); return; }
+    if (state.sending) { if (state.abort) { state.abort.abort(); toast("أوقفت الرد ⏹"); } return; }
     const v = $("#input").value; $("#input").value = ""; autosize(); send(v);
   };
   $("#input").addEventListener("input", autosize);
@@ -1408,6 +1458,9 @@ function init() {
   const cs = $("#chatSearch");
   if (cs) cs.oninput = () => { state.chatQuery = cs.value; renderSidebar(); };
   $("#exportBtn").onclick = exportChat;
+  $("#backupBtn").onclick = exportBackup;
+  $("#restoreBtn").onclick = () => $("#restoreInput").click();
+  $("#restoreInput").onchange = (e) => { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ""; };
   $("#shareBtn").onclick = shareChat;
   $("#copyChatBtn").onclick = copyChat;
   $("#attachBtn").onclick = () => $("#fileInput").click();
@@ -1433,6 +1486,7 @@ function init() {
     $("#geminiModel").value = state.settings.geminiModel;
     $("#fontSizeSel").value = state.settings.fontSize || "normal";
     $("#autoReadChk").checked = !!state.settings.autoRead;
+    $("#showTsChk").checked = !!state.settings.showTs;
     $("#settingsPanel").classList.remove("hidden");
   };
   $("#saveSettings").onclick = () => {
@@ -1441,7 +1495,8 @@ function init() {
     state.settings.geminiModel = $("#geminiModel").value.trim() || "gemini-2.5-flash";
     state.settings.fontSize = $("#fontSizeSel").value;
     state.settings.autoRead = $("#autoReadChk").checked;
-    saveSettings(); updateModeChip(); applyFontSize();
+    state.settings.showTs = $("#showTsChk").checked;
+    saveSettings(); updateModeChip(); applyFontSize(); renderChat();
     $("#settingsPanel").classList.add("hidden");
     toast("انحفظت الإعدادات ✅");
   };
