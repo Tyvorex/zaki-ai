@@ -9,8 +9,11 @@ const $ = (s) => document.querySelector(s);
 
 const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders", notes: "zaki_notes" };
 const POLLINATIONS_URL = "https://text.pollinations.ai/";
-const IMAGE_URL = (prompt, seed) =>
-  `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=960&nologo=true&enhance=true&seed=${seed}`;
+const IMAGE_URL = (prompt, seed) => {
+  const parts = String(state.settings.imgSize || "1280x960").split("x");
+  const w = parts[0] || "1280", h = parts[1] || "960";
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&enhance=true&seed=${seed}`;
+};
 
 const SYSTEM_PROMPT = `You are ZAKI (زكي), a sharp, witty and genuinely helpful AI assistant. You speak fluent Levantine Arabic and English. Always reply in the language the user writes in; when they write Arabic, use warm colloquial Levantine (شامي) unless they ask for formal Arabic.
 
@@ -204,12 +207,23 @@ function renderSidebar() {
   const rc = $("#remCount"); if (rc) rc.textContent = state.reminders.length;
 }
 
+function isLightEffective() {
+  const mode = state.settings.themeMode || (state.settings.theme === "light" ? "light" : "dark");
+  if (mode === "auto" && window.matchMedia) return matchMedia("(prefers-color-scheme: light)").matches;
+  return mode === "light";
+}
+
 function applyTheme() {
-  document.body.classList.toggle("light", state.settings.theme === "light");
+  const light = isLightEffective();
+  document.body.classList.toggle("light", light);
   const b = $("#themeBtn");
-  if (b) b.textContent = state.settings.theme === "light" ? "🌙" : "☀️";
+  if (b) b.textContent = light ? "🌙" : "☀️";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = state.settings.theme === "light" ? "#f4f6fb" : "#7c3aed";
+  if (meta) meta.content = light ? "#f4f6fb" : "#7c3aed";
+}
+
+if (window.matchMedia) {
+  try { matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if ((state.settings.themeMode || "") === "auto") applyTheme(); }); } catch {}
 }
 
 function renderChat() {
@@ -277,6 +291,9 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  bub.querySelectorAll("[data-vary]").forEach((btn) => {
+    btn.onclick = () => pushAssistant("", { images: [{ prompt: btn.dataset.vary, seed: Math.floor(Math.random() * 1e6) }] });
+  });
   if (state.settings.showTs && m.ts) {
     const tsEl = document.createElement("div");
     tsEl.className = "msg-ts";
@@ -348,7 +365,7 @@ function regenerate(m) {
 function renderImages(m) {
   if (!m.images || !m.images.length) return "";
   return m.images.map((p) =>
-    `<img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة">`
+    `<div class="gen-wrap"><img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة"><div class="gen-acts"><button data-vary="${String(p.prompt).replace(/"/g, "&quot;")}">🔁 نسخة تانية</button><a href="${IMAGE_URL(p.prompt, p.seed)}" target="_blank" rel="noopener">🔍 بالحجم الكامل</a></div></div>`
   ).join("");
 }
 
@@ -1253,6 +1270,7 @@ function toggleMic() {
 function speakText(text) {
   const u = new SpeechSynthesisUtterance(text.replace(/[#*`\[\]]/g, " ").slice(0, 800));
   u.lang = hasArabic(text) ? "ar-SA" : "en-US";
+  u.rate = Number(state.settings.ttsRate) || 1;
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
@@ -1479,7 +1497,7 @@ function init() {
 
   $("#micBtn").onclick = toggleMic;
   $("#themeBtn").onclick = () => {
-    state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
+    state.settings.themeMode = isLightEffective() ? "dark" : "light";
     saveSettings(); applyTheme();
   };
   const cs = $("#chatSearch");
@@ -1562,6 +1580,9 @@ function init() {
     $("#fontSizeSel").value = state.settings.fontSize || "normal";
     $("#autoReadChk").checked = !!state.settings.autoRead;
     $("#micLangSel").value = state.settings.micLang || "ar-SA";
+    $("#themeSel").value = state.settings.themeMode || (state.settings.theme === "light" ? "light" : "dark");
+    $("#ttsRateSel").value = String(state.settings.ttsRate || "1");
+    $("#imgSizeSel").value = state.settings.imgSize || "1280x960";
     $("#showTsChk").checked = !!state.settings.showTs;
     $("#settingsPanel").classList.remove("hidden");
   };
@@ -1573,6 +1594,10 @@ function init() {
     state.settings.autoRead = $("#autoReadChk").checked;
     state.settings.showTs = $("#showTsChk").checked;
     state.settings.micLang = $("#micLangSel").value;
+    state.settings.themeMode = $("#themeSel").value;
+    state.settings.ttsRate = $("#ttsRateSel").value;
+    state.settings.imgSize = $("#imgSizeSel").value;
+    applyTheme();
     saveSettings(); updateModeChip(); applyFontSize(); renderChat();
     $("#settingsPanel").classList.add("hidden");
     toast("انحفظت الإعدادات ✅");
