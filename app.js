@@ -168,13 +168,57 @@ function renderChat() {
   $("#emptyState").style.display = chat && chat.messages.length ? "none" : "flex";
   box.style.display = chat && chat.messages.length ? "block" : "none";
   if (!chat) return;
+  if (chat.pinned && chat.pinned.length) {
+    const bar = document.createElement("div");
+    bar.className = "pinned-bar";
+    for (const ts of chat.pinned) {
+      const pm = chat.messages.find((x) => x.ts === ts);
+      if (!pm) continue;
+      const chip = document.createElement("button");
+      chip.className = "pin-chip";
+      chip.textContent = "📌 " + (pm.content || "🎬 فيديو").slice(0, 60);
+      chip.onclick = () => {
+        const el = box.querySelector(`[data-ts="${ts}"]`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+      const un = document.createElement("span");
+      un.className = "pin-un";
+      un.textContent = "✕";
+      un.onclick = (e) => { e.stopPropagation(); togglePin(pm); };
+      chip.appendChild(un);
+      bar.appendChild(chip);
+    }
+    box.appendChild(bar);
+  }
   for (const m of chat.messages) if (!m.hidden) box.appendChild(messageEl(m));
   scrollBottom();
+}
+
+function pinBtn(m) {
+  const chat = activeChat();
+  const pinned = chat && chat.pinned && chat.pinned.includes(m.ts);
+  const pin = document.createElement("button");
+  pin.textContent = pinned ? "📌 مثبّتة" : "📌";
+  pin.title = "ثبّت الرسالة فوق المحادثة";
+  pin.onclick = () => togglePin(m);
+  return pin;
+}
+
+function togglePin(m) {
+  const chat = activeChat();
+  if (!chat) return;
+  chat.pinned = chat.pinned || [];
+  const i = chat.pinned.indexOf(m.ts);
+  if (i === -1) chat.pinned.push(m.ts); else chat.pinned.splice(i, 1);
+  chat.updated = Date.now();
+  saveChats(); renderChat();
+  toast(i === -1 ? "اتثبّتت فوق المحادثة 📌" : "انشالت من التثبيت");
 }
 
 function messageEl(m) {
   const wrap = document.createElement("div");
   wrap.className = `msg ${m.role}`;
+  wrap.dataset.ts = m.ts;
   const av = document.createElement("div");
   av.className = "avatar";
   av.textContent = m.role === "user" ? "👤" : "ز";
@@ -197,7 +241,12 @@ function messageEl(m) {
     regen.textContent = "🔁 أعد";
     regen.title = "أعد توليد الرد";
     regen.onclick = () => regenerate(m);
-    acts.append(copy, speak, regen);
+    acts.append(pinBtn(m), copy, speak, regen);
+    bub.appendChild(acts);
+  } else if (m.role === "user" && m.content) {
+    const acts = document.createElement("div");
+    acts.className = "msg-actions";
+    acts.appendChild(pinBtn(m));
     bub.appendChild(acts);
   }
   return wrap;
@@ -1082,6 +1131,33 @@ function speakText(text) {
   speechSynthesis.speak(u);
 }
 
+/* ---------------- share chat (standalone HTML page) ---------------- */
+function shareChat() {
+  const chat = activeChat();
+  if (!chat || !chat.messages.length) { toast("مافي محادثة للمشاركة"); return; }
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const rows = chat.messages
+    .filter((m) => !m.hidden && (m.content || (m.images && m.images.length)))
+    .map((m) => {
+      const who = m.role === "user" ? "أنت" : "زكي";
+      const imgs = (m.images || []).map((p) => `<img loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" style="max-width:100%;border-radius:12px;margin-top:8px">`).join("");
+      const body = esc(m.content || "").replace(/\n/g, "<br>");
+      return `<div class="m ${m.role}"><div class="who">${who}</div><div class="bub">${body}${imgs}</div></div>`;
+    }).join("\n");
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(chat.title)} — زكي</title><style>
+body{font-family:Tahoma,Arial,sans-serif;background:#0f1220;color:#eef1f8;max-width:760px;margin:0 auto;padding:20px}
+h1{font-size:20px}.m{margin:14px 0}.who{font-size:12px;color:#9aa3b2;margin-bottom:4px}
+.bub{background:#1a1f33;border:1px solid #2a3050;border-radius:14px;padding:10px 14px;line-height:1.7}
+.m.user .bub{background:#27355e}footer{margin-top:30px;font-size:12px;color:#9aa3b2;text-align:center}
+</style></head><body><h1>💬 ${esc(chat.title)}</h1>${rows}<footer>وُلّدت هاي المحادثة بزكي ZAKI — مساعد ذكي مجاني ١٠٠٪ · tyvorex.github.io/zaki-ai</footer></body></html>`;
+  const blob = new Blob([html], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `zaki-chat-${chat.id}.html`;
+  a.click();
+  toast("نزّلت المحادثة كصفحة 🔗");
+}
+
 /* ---------------- export ---------------- */
 function exportChat() {
   const chat = activeChat();
@@ -1215,6 +1291,7 @@ function init() {
   const cs = $("#chatSearch");
   if (cs) cs.oninput = () => { state.chatQuery = cs.value; renderSidebar(); };
   $("#exportBtn").onclick = exportChat;
+  $("#shareBtn").onclick = shareChat;
   $("#attachBtn").onclick = () => $("#fileInput").click();
   $("#fileInput").onchange = async (e) => {
     const f = e.target.files[0];
