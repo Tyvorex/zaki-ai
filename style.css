@@ -4,6 +4,13 @@
   --grad:linear-gradient(135deg,#7c3aed,#06b6d4);
   --user:#1d2a44; --radius:16px;
 }
+body.light{
+  --bg:#f4f6fb; --bg2:#ffffff; --panel:#eef1f7; --border:#d7dde8;
+  --text:#14181f; --muted:#5a6373; --user:#e3e9f6;
+}
+.chat-search{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;
+  color:var(--text);padding:8px 12px;font-family:inherit;font-size:13px;outline:none}
+.chat-search:focus{border-color:var(--accent)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{
