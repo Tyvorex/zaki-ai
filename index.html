@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>زكي ZAKI — مساعدك الذكي، مجاني ١٠٠٪</title>
+<meta name="description" content="زكي: مساعد ذكاء اصطناعي مجاني بالكامل، يحكي عربي وإنجليزي، يتذكرك، يرسم صور، ويعمل مباشرة من المتصفح.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c3aed'/%3E%3Cstop offset='1' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E%D8%B2%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== Onboarding / welcome overlay ===== -->
+<div id="welcome" class="overlay hidden">
+  <div class="welcome-card">
+    <div class="logo-big">ز</div>
+    <h1>زكي <span class="lat">ZAKI</span></h1>
+    <p class="tagline">مساعدك الذكي المجاني — يحكي عربي وإنجليزي، يتذكّرك، يرسم صور، ويفكّر معك خطوة بخطوة.</p>
+    <div class="welcome-modes">
+      <div class="mode">
+        <h3>⚡ الوضع الفوري</h3>
+        <p>يشتغل فوراً بلا أي إعداد. مجاني بالكامل، بس فيه استراحة قصيرة بين الرسائل (~٤٥ ثانية).</p>
+      </div>
+      <div class="mode star">
+        <h3>🚀 الوضع الذكي (مستحسن)</h3>
+        <p>مفتاح Gemini مجاني من Google (دقيقتين، بلا بطاقة ولا دفع): ردود أذكى وأسرع وبلا حدود تقريباً. أضفه من ⚙️ الإعدادات.</p>
+      </div>
+    </div>
+    <button id="welcomeStart" class="btn-primary">يلا نبلّش 👋</button>
+  </div>
+</div>
+
+<!-- ===== Sidebar ===== -->
+<aside id="sidebar">
+  <div class="side-head">
+    <div class="brand"><span class="logo">ز</span> <b>زكي</b></div>
+    <button id="newChat" class="btn-primary small">＋ محادثة جديدة</button>
+  </div>
+  <div id="chatList" class="chat-list"></div>
+  <div class="side-foot">
+    <button id="memoryBtn" class="ghost-btn">🧠 الذاكرة <span id="memCount" class="pill">0</span></button>
+    <button id="settingsBtn" class="ghost-btn">⚙️ الإعدادات</button>
+  </div>
+</aside>
+<div id="sideBackdrop" class="hidden"></div>
+
+<!-- ===== Main ===== -->
+<main id="main">
+  <header id="topbar">
+    <button id="menuBtn" class="icon-btn" aria-label="القائمة">☰</button>
+    <div class="top-title">
+      <b>زكي</b>
+      <span id="modeChip" class="chip">⚡ فوري</span>
+    </div>
+    <div class="top-actions">
+      <button id="exportBtn" class="icon-btn" title="تصدير المحادثة">⬇</button>
+    </div>
+  </header>
+
+  <div id="messages" class="messages"></div>
+
+  <div id="emptyState" class="empty">
+    <div class="logo-big small-glow">ز</div>
+    <h2>أهلاً! أنا زكي 👋</h2>
+    <p>اسألني أي شي — أفكر، ألخّص، أكتب كود، أرسم صور، وأتذكّر شو بتحب.</p>
+    <div class="suggestions">
+      <button class="sug">اشرحلي الثقوب السوداء ببساطة 🕳️</button>
+      <button class="sug">ارسملي أسد بيلبس نظارات 🦁</button>
+      <button class="sug">ساعدني أتعلم جافاسكريبت 💻</button>
+      <button class="sug">شو عرفت عني لهلأ؟ 🧠</button>
+    </div>
+  </div>
+
+  <footer id="composer">
+    <div id="limitBar" class="limit-bar hidden">⏳ الوضع المجاني: استراحة <b id="limitSec">45</b> ثانية… بيبعت لحاله لما تخلص</div>
+    <div class="input-row">
+      <button id="attachBtn" class="icon-btn" title="إرفاق ملف نصي">📎</button>
+      <button id="micBtn" class="icon-btn" title="حكي صوتي">🎙️</button>
+      <textarea id="input" rows="1" placeholder="اكتب رسالتك… (Enter للإرسال)"></textarea>
+      <button id="sendBtn" class="send-btn" title="إرسال">➤</button>
+    </div>
+    <div class="hint">/imagine لرسم صورة · زكي مجاني ١٠٠٪ وبيشتغل كله من متصفحك — مافي سيرفر ولا اشتراك</div>
+    <input type="file" id="fileInput" accept=".txt,.md,.js,.ts,.py,.json,.html,.css,.csv,.xml,.java,.c,.cpp,.sql,.sh,.yml,.yaml" hidden>
+  </footer>
+</main>
+
+<!-- ===== Memory panel ===== -->
+<div id="memoryPanel" class="panel hidden">
+  <div class="panel-card">
+    <h3>🧠 شو بيتذكّر زكي عنك</h3>
+    <p class="panel-sub">هاي المعلومات بتنحفظ بمتصفحك بس، وبتحكّم فيها بالكامل.</p>
+    <ul id="memoryList"></ul>
+    <div class="panel-actions">
+      <button id="clearMemory" class="danger-btn">مسح الكل</button>
+      <button class="closePanel btn-primary small">تم</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Settings panel ===== -->
+<div id="settingsPanel" class="panel hidden">
+  <div class="panel-card">
+    <h3>⚙️ الإعدادات</h3>
+    <label class="fld">
+      <span>المزوّد</span>
+      <select id="providerSel">
+        <option value="auto">تلقائي (Gemini إذا في مفتاح، وإلا فوري)</option>
+        <option value="pollinations">فوري — بلا مفتاح (Pollinations)</option>
+        <option value="gemini">Gemini — بمفتاح مجاني (الأذكى)</option>
+      </select>
+    </label>
+    <label class="fld">
+      <span>مفتاح Gemini المجاني</span>
+      <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" dir="ltr">
+    </label>
+    <label class="fld">
+      <span>موديل Gemini</span>
+      <input id="geminiModel" type="text" dir="ltr" placeholder="gemini-2.5-flash">
+    </label>
+    <details class="howto">
+      <summary>🔑 كيف أجيب مفتاح Gemini المجاني؟ (دقيقتين، بلا بطاقة)</summary>
+      <ol dir="rtl">
+        <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></li>
+        <li>سجّل دخول بحساب Google</li>
+        <li>اضغط <b>Create API key</b> وانسخ المفتاح</li>
+        <li>الصقه هون واضغط حفظ — خلص! المفتاح بينحفظ بمتصفحك بس</li>
+      </ol>
+    </details>
+    <div class="panel-actions">
+      <button id="saveSettings" class="btn-primary small">حفظ</button>
+      <button class="closePanel ghost-btn">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/common.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
