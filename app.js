@@ -135,6 +135,23 @@ function renderSidebar() {
     title.className = "t";
     title.textContent = c.title || "محادثة";
     title.dir = "auto";
+    title.title = "دبل كلك لإعادة التسمية";
+    title.ondblclick = (e) => {
+      e.stopPropagation();
+      const inp = document.createElement("input");
+      inp.className = "rename-input";
+      inp.value = c.title || "";
+      inp.onclick = (ev) => ev.stopPropagation();
+      const done = () => {
+        const v = inp.value.trim();
+        if (v) { c.title = v.slice(0, 60); saveChats(); }
+        renderSidebar();
+      };
+      inp.onkeydown = (ev) => { if (ev.key === "Enter") done(); if (ev.key === "Escape") renderSidebar(); };
+      inp.onblur = done;
+      title.replaceWith(inp);
+      inp.focus(); inp.select();
+    };
     const del = document.createElement("button");
     del.className = "del";
     del.textContent = "🗑";
@@ -246,7 +263,24 @@ function messageEl(m) {
   } else if (m.role === "user" && m.content) {
     const acts = document.createElement("div");
     acts.className = "msg-actions";
-    acts.appendChild(pinBtn(m));
+    const edit = document.createElement("button");
+    edit.textContent = "✏️ عدّل";
+    edit.title = "عدّل الرسالة وأرسلها من جديد (بيمسح الردود اللي بعدها)";
+    edit.onclick = () => {
+      const chat = activeChat();
+      if (!chat) return;
+      if (state.sending) { toast("استنى ردّي الأول…"); return; }
+      const idx = chat.messages.indexOf(m);
+      if (idx === -1) return;
+      chat.messages.splice(idx);
+      chat.updated = Date.now();
+      saveChats(); renderSidebar(); renderChat();
+      const inp = $("#input");
+      inp.value = m.content;
+      inp.focus();
+      toast("عدّلها وأرسلها من جديد ✏️");
+    };
+    acts.append(pinBtn(m), edit);
     bub.appendChild(acts);
   }
   return wrap;
@@ -1158,6 +1192,16 @@ h1{font-size:20px}.m{margin:14px 0}.who{font-size:12px;color:#9aa3b2;margin-bott
   toast("نزّلت المحادثة كصفحة 🔗");
 }
 
+/* ---------------- copy whole chat ---------------- */
+function copyChat() {
+  const chat = activeChat();
+  if (!chat || !chat.messages.length) { toast("مافي محادثة"); return; }
+  const body = chat.messages.filter((m) => !m.hidden && m.content).map((m) => `${m.role === "user" ? "أنت" : "زكي"}: ${m.content}`).join("\n\n");
+  navigator.clipboard.writeText(`${chat.title}
+
+${body}`).then(() => toast("اتنسخت كل المحادثة ✅")).catch(() => toast("ما قدرت أنسخ 📋"));
+}
+
 /* ---------------- export ---------------- */
 function exportChat() {
   const chat = activeChat();
@@ -1179,6 +1223,8 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/export\` — تنزيل المحادثة Markdown
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
+
+وكمان من الأزرار: 📌 ثبّت أي رسالة، ✏️ عدّل رسالتك، 🔗 شارك المحادثة كصفحة، 📄 انسخها كلها، ودبل كلك على اسم المحادثة بالقائمة لإعادة تسميتها.
 
 وبوضع 🤖 الوكيل بيستخدم أدوات لحاله: طقس، ويب، ويكيبيديا، ترجمة، عملات، تذكيرات، تشغيل كود، حاسبة، صور وفيديو.`;
 
@@ -1292,6 +1338,7 @@ function init() {
   if (cs) cs.oninput = () => { state.chatQuery = cs.value; renderSidebar(); };
   $("#exportBtn").onclick = exportChat;
   $("#shareBtn").onclick = shareChat;
+  $("#copyChatBtn").onclick = copyChat;
   $("#attachBtn").onclick = () => $("#fileInput").click();
   $("#fileInput").onchange = async (e) => {
     const f = e.target.files[0];
