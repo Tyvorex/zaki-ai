@@ -178,3 +178,13 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   #menuBtn{display:block}
   .msg{padding:0 12px}
 }
+@media(max-width:560px){
+  #topbar{padding:8px 10px;gap:6px}
+  .top-title{font-size:15px;gap:6px}
+  .chip{font-size:10px;padding:2px 8px}
+  .agent-chip{font-size:11px;padding:3px 10px}
+  .agent-head{font-size:12px}
+  .agent-step{padding:7px 10px;font-size:13px}
+  .agent-step .s-detail{font-size:12px}
+  .agent-steps-static>summary{font-size:12px}
+}
