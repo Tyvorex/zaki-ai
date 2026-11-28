@@ -292,7 +292,11 @@ function messageEl(m) {
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
   bub.querySelectorAll("[data-vary]").forEach((btn) => {
-    btn.onclick = () => pushAssistant("", { images: [{ prompt: btn.dataset.vary, seed: Math.floor(Math.random() * 1e6) }] });
+    btn.onclick = async () => {
+      btn.disabled = true;
+      const v = await verifiedImage(btn.dataset.vary, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية وبعيد…`));
+      pushAssistant("", { images: [v] });
+    };
   });
   if (state.settings.showTs && m.ts) {
     const tsEl = document.createElement("div");
@@ -529,6 +533,55 @@ function loadImg(url) {
   });
 }
 
+// Pollinations free tier: 1 image per 45s per IP. Over the limit it answers
+// HTTP 402 (a placeholder image to browsers). Never let that frame through:
+// check the status first, wait out the cooldown, retry with a new seed.
+async function fetchImageOk(url) {
+  try {
+    const resp = await fetch(url, { mode: "cors" });
+    if (resp.status === 402 || resp.status === 429) {
+      let wait = 45;
+      try {
+        const j = await resp.clone().json();
+        const mm = /(\d+)\s*s/.exec((j && j.error && j.error.message) || "");
+        if (mm) wait = Math.min(120, parseInt(mm[1], 10) + 5);
+      } catch {}
+      return { ok: false, wait };
+    }
+    return { ok: resp.ok, wait: 10 };
+  } catch { return { ok: false, wait: 10 }; }
+}
+
+async function verifiedImage(prompt, onWait) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const seed = Math.floor(Math.random() * 1e6);
+    const url = IMAGE_URL(prompt, seed);
+    const chk = await fetchImageOk(url);
+    if (chk.ok) return { prompt, seed };
+    if (onWait) onWait(chk.wait);
+    await new Promise((r) => setTimeout(r, chk.wait * 1000));
+  }
+  return { prompt, seed: Math.floor(Math.random() * 1e6) };
+}
+
+async function loadVideoShot(prompt, onStatus) {
+  const mk = () => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, high detail")}?width=1024&height=576&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
+  let url = mk();
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const chk = await fetchImageOk(url);
+    if (chk.ok) {
+      try { return await loadImg(url); } catch {}
+    }
+    const w = chk.wait || 45;
+    for (let s = w; s > 0; s -= 5) {
+      onStatus && onStatus(`⏳ الحد المجاني للصور: بستنى ${s} ثانية وبكمّل اللقطة…`);
+      await new Promise((r) => setTimeout(r, Math.min(5, s) * 1000));
+    }
+    url = mk();
+  }
+  return loadImg(url);
+}
+
 async function generateVideo(shots, onStatus) {
   if (!window.MediaRecorder || !document.createElement("canvas").captureStream) throw new Error("no-mediarecorder");
   const prompts = shots.slice(0, 4);
@@ -536,8 +589,7 @@ async function generateVideo(shots, onStatus) {
   const imgs = [];
   for (let i = 0; i < 4; i++) {
     onStatus && onStatus(`عم رسّم اللقطات (${i + 1}/4)…`);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompts[i] + ", cinematic, high detail")}?width=1024&height=576&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
-    imgs.push(await loadImg(url));
+    imgs.push(await loadVideoShot(prompts[i], onStatus));
   }
   onStatus && onStatus("عم ركّب الفيديو…");
   const W = 1024, H = 576, FPS = 30, SECONDS_PER_SHOT = 2.5;
@@ -713,7 +765,11 @@ async function send(text) {
     const prompt = text.slice(8).trim();
     if (!prompt) { toast("اكتب وصف الصورة بعد /imagine"); return; }
     pushUser(`ارسم: ${prompt}`);
-    pushAssistant("", { images: [{ prompt, seed: Math.floor(Math.random() * 1e6) }] });
+    const im = pushAssistant("🎨 عم رسّم…");
+    const v = await verifiedImage(prompt, (w) => { im.content = `🎨 الحد المجاني للصور: بستنى ${w} ثانية وبعيد الرسم…`; renderChat(); });
+    im.content = "";
+    im.images = [v];
+    saveChats(); renderChat();
     return;
   }
   if (text.startsWith("/video")) {
@@ -834,7 +890,14 @@ async function runAssistant() {
 
   // tags: images + wiki
   const { clean, images, wikis } = extractTags(full);
-  const m = pushAssistant(clean || full, images.length ? { images: images.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) })) } : {});
+  const m = pushAssistant(clean || full, {});
+  if (images.length) {
+    (async () => {
+      const objs = [];
+      for (const p of images.slice(0, 3)) objs.push(await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)));
+      m.images = objs; saveChats(); renderChat();
+    })();
+  }
   wrap.remove();
   renderChat();
 
@@ -882,7 +945,14 @@ async function runAssistantFollowup(contextMsg) {
   wrap.remove();
   if (full) {
     const { clean, images } = extractTags(full);
-    pushAssistant(clean || full, images.length ? { images: images.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) })) } : {});
+    const fm = pushAssistant(clean || full, {});
+    if (images.length) {
+      (async () => {
+        const objs = [];
+        for (const p of images.slice(0, 3)) objs.push(await verifiedImage(p));
+        fm.images = objs; saveChats(); renderChat();
+      })();
+    }
   } else {
     pushAssistant("⚠️ ما قدرت أكمّل البحث هلأ (الحد المجاني للوضع الفوري). اسألني مرة تانية بعد دقيقة، أو فعّل مفتاح Gemini من ⚙️ الإعدادات.");
   }
@@ -1232,8 +1302,15 @@ async function runAgent() {
     }
   } else if (finalText !== null) {
     const { clean, images: tagImgs } = extractTags(finalText);
-    const allImgs = [...images, ...tagImgs.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) }))];
-    pushAssistant(clean || finalText, { agentSteps: steps, ...(allImgs.length ? { images: allImgs } : {}), ...(typeof agentVideoShots !== "undefined" && agentVideoShots ? { videoShots: agentVideoShots } : {}) });
+    const promptsAll = [...images.map((x) => x.prompt), ...tagImgs];
+    const mA = pushAssistant(clean || finalText, { agentSteps: steps, ...(typeof agentVideoShots !== "undefined" && agentVideoShots ? { videoShots: agentVideoShots } : {}) });
+    if (promptsAll.length) {
+      (async () => {
+        const objs = [];
+        for (const p of promptsAll.slice(0, 3)) objs.push(await verifiedImage(p, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية…`)));
+        mA.images = objs; saveChats(); renderChat();
+      })();
+    }
     if (typeof agentVideoBlob !== "undefined" && agentVideoBlob) {
       const bubs = document.querySelectorAll("#messages .msg.assistant .bubble");
       const bub = bubs[bubs.length - 1];
