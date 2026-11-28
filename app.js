@@ -53,7 +53,7 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
 {"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
 {"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short video from 3-4 english cinematic scene descriptions of the same subject.
-{"type":"tool","tool":"music","input":"mood bpm(optional)"} — compose a short instrumental music track offline (no internet needed). moods: happy, sad, chill, epic, lofi, sharqi (oriental oud). bpm optional 60-160.
+{"type":"tool","tool":"music","input":"free description"} — compose a short instrumental music track offline (no internet needed). Describe it freely in Arabic or English: mood (happy, sad, chill, epic, lofi, sharqi), instruments (oud, piano, strings, ney/flute, rhodes, synth), tempo (bpm 60-160 or slow/fast), energy (soft/intense), drums (darbuka, kit, or بدون إيقاع).
 {"type":"tool","tool":"note","input":"the note text"} — save a visible note in the user's notes list (tasks, links, things to check later); use remember for durable facts about the user instead.
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
@@ -1114,7 +1114,7 @@ const MUSIC_MOODS = {
   lofi: { scale: "dorian", root: 60, bpm: [66,82], prog: [0,3,5,4], lead: "rhodes", drum: "soft", drumGain: 0.55, bright: 1800, swing: true, vinyl: true, name: "لوفاي" },
   sharqi: { scale: "hijaz", root: 57, bpm: [92,112], prog: [0,0,3,4], lead: "oud", drum: "darbuka", drumGain: 0.9, bright: 4600, name: "شرقي" }
 };
-const MUSIC_ALIASES = { happy: "happy", فرحان: "happy", سعيد: "happy", مبسوط: "happy", sad: "sad", حزين: "sad", زعلان: "sad", chill: "chill", هادي: "chill", هادئ: "chill", رايق: "chill", epic: "epic", حماسي: "epic", ملحمي: "epic", حماس: "epic", lofi: "lofi", "lo-fi": "lofi", لوفاي: "lofi", sharqi: "sharqi", شرقي: "sharqi", عربي: "sharqi", عود: "sharqi" };
+const MUSIC_ALIASES = { happy: "happy", فرحان: "happy", سعيد: "happy", مبسوط: "happy", فرح: "happy", sad: "sad", حزين: "sad", زعلان: "sad", وجع: "sad", chill: "chill", هادي: "chill", هادئ: "chill", رايق: "chill", استرخاء: "chill", تأمل: "chill", نوم: "chill", حالم: "chill", epic: "epic", حماسي: "epic", ملحمي: "epic", حماس: "epic", حفلة: "epic", رقص: "epic", سينمائي: "epic", ملحمة: "epic", lofi: "lofi", "lo-fi": "lofi", لوفاي: "lofi", رومانسي: "lofi", رومانسية: "lofi", غرام: "lofi", راب: "lofi", تراب: "lofi", "hip hop": "lofi", sharqi: "sharqi", شرقي: "sharqi", عربي: "sharqi", عود: "sharqi", دبكة: "sharqi", تراث: "sharqi", مولد: "sharqi" };
 const MEDIA_BLOBS = new WeakMap();
 
 function mulberry32(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -1130,6 +1130,45 @@ function parseMusicSpec(text) {
   seed = (seed ^ Math.floor(Math.random() * 1e9)) >>> 0;
   if (!mood) { const keys = Object.keys(MUSIC_MOODS); mood = keys[seed % keys.length]; }
   return { mood, bpm, seed };
+}
+
+const MUSIC_TEMPO_WORDS = [["بطيء|بطيئة|slow|calm", 70], ["سريع|سريعة|fast|quick", 140], ["وسط|متوسط|medium|moderate", 105]];
+const MUSIC_ENERGY_WORDS = [["قوي|عالي|صاخب|intense|hard|loud|heavy|انيرجي", 1.35], ["ناعم|خفيف|soft|gentle|light", 0.65]];
+const MUSIC_LEAD_WORDS = [
+  ["جيتار|guitar", "oud", "جيتار"],
+  ["بيانو|piano", "piano", "بيانو"],
+  ["كمان|violin|strings|أوتار", "strings", "كمان"],
+  ["ناي|ney|flute|فلوت", "flute", "ناي"],
+  ["أورغ|اورغ|organ|رودس|rhodes", "rhodes", "أورغ"],
+  ["سينث|synth", "saw", "سينث"]
+];
+const MUSIC_DRUM_WORDS = [
+  ["دربكة|طبول|darbuka|tabla|دف", "darbuka", "دربكة"],
+  ["درامز|drums|كيت", "kit", "درامز"]
+];
+const MUSIC_NODRUM = /بدون إيقاع|بلا إيقاع|بدون طبول|no drums|no beat/;
+
+function parseMusicPrompt(text) {
+  const spec = parseMusicSpec(text);
+  const t = text || "";
+  const ovr = {};
+  const tags = [];
+  for (const [re, v, name] of MUSIC_LEAD_WORDS) {
+    if (new RegExp("(" + re + ")(\\s|$|,|،)", "i").test(t)) { ovr.lead = v; tags.push(name); break; }
+  }
+  if (MUSIC_NODRUM.test(t)) { ovr.drumGain = 0; tags.push("بدون إيقاع"); }
+  else {
+    for (const [re, v, name] of MUSIC_DRUM_WORDS) {
+      if (new RegExp("(" + re + ")(\\s|$|,|،)", "i").test(t)) { ovr.drum = v; tags.push(name); break; }
+    }
+  }
+  if (!spec.bpm) {
+    for (const [re, v] of MUSIC_TEMPO_WORDS) { if (new RegExp(re, "i").test(t)) { spec.bpm = v; break; } }
+  }
+  for (const [re, v] of MUSIC_ENERGY_WORDS) { if (new RegExp(re, "i").test(t)) { spec.energy = v; break; } }
+  spec.ovr = ovr;
+  spec.tags = tags;
+  return spec;
 }
 
 function encodeWav(buffers, sampleRate) {
@@ -1170,7 +1209,7 @@ function pluckBuffer(ctx, freq, dur) {
 
 async function generateMusic(spec, onStatus) {
   if (!(window.OfflineAudioContext || window.webkitOfflineAudioContext)) throw new Error("no-offline-audio");
-  const M = MUSIC_MOODS[spec.mood] || MUSIC_MOODS.happy;
+  const M = Object.assign({}, MUSIC_MOODS[spec.mood] || MUSIC_MOODS.happy, spec.ovr || {});
   const SC = MUSIC_SCALES[M.scale];
   const rnd = mulberry32(spec.seed >>> 0);
   const bpm = spec.bpm || Math.round(M.bpm[0] + rnd() * (M.bpm[1] - M.bpm[0]));
@@ -1251,16 +1290,53 @@ async function generateMusic(spec, onStatus) {
     playBuf(t, pluckBuffer(ctx, f, 1.4), vel * 0.9, master);
     playBuf(t, pluckBuffer(ctx, f, 1.4), vel * 0.35, dly);
   };
+  const strings = (t, midi, vel, durN) => {
+    const f = midiHz(midi);
+    [-6, 6].forEach((cents) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = "sawtooth"; o.frequency.value = f * Math.pow(2, cents / 1200);
+      lfo.frequency.value = 5.2; lg.gain.value = f * 0.006;
+      lfo.connect(lg); lg.connect(o.frequency);
+      fl.type = "lowpass"; fl.frequency.value = 1900;
+      const dd = Math.max(0.9, durN * 1.2);
+      g.gain.setValueAtTime(0, Math.max(0, t));
+      g.gain.linearRampToValueAtTime(vel * 0.16, Math.max(0, t) + 0.09);
+      g.gain.setValueAtTime(vel * 0.16, Math.max(0, t) + dd - 0.15);
+      g.gain.linearRampToValueAtTime(0, Math.max(0, t) + dd);
+      o.connect(fl); fl.connect(g); g.connect(master); g.connect(dly);
+      o.start(t); o.stop(t + dd + 0.05); lfo.start(t); lfo.stop(t + dd + 0.05);
+    });
+  };
+  const flute = (t, midi, vel, durN) => {
+    const f = midiHz(midi);
+    [[1, 1], [2, 0.18]].forEach(([h, a]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * h;
+      lfo.frequency.value = 4.6; lg.gain.value = f * h * 0.009;
+      lfo.connect(lg); lg.connect(o.frequency);
+      const dd = Math.max(0.5, durN);
+      g.gain.setValueAtTime(0, Math.max(0, t));
+      g.gain.linearRampToValueAtTime(vel * a * 0.4, Math.max(0, t) + 0.06);
+      g.gain.setValueAtTime(vel * a * 0.4, Math.max(0, t) + dd - 0.08);
+      g.gain.linearRampToValueAtTime(0, Math.max(0, t) + dd);
+      o.connect(g); g.connect(master); g.connect(dly);
+      o.start(t); o.stop(t + dd + 0.05); lfo.start(t); lfo.stop(t + dd + 0.05);
+    });
+  };
   const leadPlay = (t, midi, vel, durN) => {
     if (M.lead === "piano") piano(t, midi, vel, durN);
     else if (M.lead === "rhodes") rhodes(t, midi, vel, durN);
     else if (M.lead === "saw") sawLead(t, midi, vel, durN);
+    else if (M.lead === "strings") strings(t, midi, vel, durN);
+    else if (M.lead === "flute") flute(t, midi, vel, durN);
     else oud(t, midi, vel);
   };
 
   /* --- drums --- */
   onStatus && onStatus("عم ركّب الإيقاع…");
-  const dg = M.drumGain;
+  const dg = M.drumGain * (spec.energy || 1);
   const swing = M.swing ? beat * 0.09 : 0;
   for (let b = 0; b < bars * 4; b++) {
     const t = b * beat, pos = b % 4, chorus = b >= 8 * 4 && b < 12 * 4;
@@ -1699,7 +1775,7 @@ async function send(text) {
   if (text.startsWith("/music") || text.startsWith("/موسيقى")) {
     const prompt = text.replace(/^\S+/, "").trim();
     pushUser(`موسيقى: ${prompt || "مفاجأة 🎲"}`);
-    runMusicAssistant(parseMusicSpec(prompt));
+    runMusicAssistant(parseMusicPrompt(prompt));
     return;
   }
   if (text.startsWith("/sing") || text.startsWith("/غني") || text.startsWith("/غنّي")) {
@@ -1955,13 +2031,14 @@ async function runVideoAssistant(shots) {
 }
 
 async function runMusicAssistant(spec) {
-  const m = pushAssistant("🎵 عم لحّن مقطوعة " + MUSIC_MOODS[spec.mood].name + "…");
+  const desc = MUSIC_MOODS[spec.mood].name + (spec.tags && spec.tags.length ? " · " + spec.tags.join("، ") : "");
+  const m = pushAssistant("🎵 عم لحّن مقطوعة " + desc + "…");
   setSendingUI(true);
   try {
     const r = await generateMusic(spec, (s) => { m.content = "🎵 " + s; renderChat(); });
     m.music = { mood: spec.mood, bpm: r.bpm, seed: spec.seed };
     MEDIA_BLOBS.set(m, r.blob);
-    m.content = `🎵 جاهزة! مقطوعة **${r.moodName}** على ${r.bpm} BPM — اسمعها أو نزّلها:`;
+    m.content = `🎵 جاهزة! مقطوعة **${r.moodName}${spec.tags && spec.tags.length ? " · " + spec.tags.join("، ") : ""}** على ${r.bpm} BPM — اسمعها أو نزّلها:`;
     saveChats(); renderChat(); renderSidebar();
   } catch (e) {
     if (e && e.message === "no-offline-audio") m.content = "⚠️ المتصفح ما بيدعم توليد الصوت — جرّب كروم أو سفاري محدّث 🎵";
@@ -2149,7 +2226,7 @@ async function execAgentTool(act, images) {
       }
     }
     case "music": {
-      const spec = parseMusicSpec(input || "");
+      const spec = parseMusicPrompt(input || "");
       try {
         const r = await generateMusic(spec, () => {});
         pendingMusic = { blob: r.blob, spec: { mood: spec.mood, bpm: r.bpm, seed: spec.seed }, moodName: r.moodName };
@@ -2464,7 +2541,7 @@ const QUOTES = [
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
-- /music فرحان — تلحين مقطوعة موسيقية 🎵 (فرحان، حزين، هادي، حماسي، لوفاي، شرقي — ومع رقم بتحدد السرعة BPM)
+- /music حزين بالعود 90 — لحّن أي وصف بتحكيه: جو (فرحان، حزين، هادي، حماسي، لوفاي، شرقي…)، آلات (عود، بيانو، كمان، ناي)، سرعة، وطاقة 🎵
 - /sing فرحان يا ليل يا عين — بيغنّيلك كلماتك على لحن 🎤🎵 (الجو والسرعة متل /music)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
