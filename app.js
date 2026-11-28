@@ -49,6 +49,7 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"run","input":"javascript code"} — run JavaScript code and get its console output/result. Use it to test code, compute, or demo.
 {"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
 {"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
+{"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short MP4 video from 3-4 english cinematic scene descriptions of the same subject.
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
 
@@ -353,6 +354,57 @@ async function maybeExtractMemory(chat) {
   } catch { /* silent — memory is best-effort */ }
 }
 
+/* ---------------- video generation (client-side, ffmpeg.wasm) ---------------- */
+let ffmpegInst = null;
+async function loadFFmpeg(onStatus) {
+  if (ffmpegInst) return ffmpegInst;
+  onStatus && onStatus("عم جهّز محرك الفيديو (أول مرة بس، ~٢٥MB)…");
+  await new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js";
+    s.onload = res; s.onerror = rej;
+    document.head.appendChild(s);
+  });
+  ffmpegInst = FFmpeg.createFFmpeg({ log: false, corePath: "https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js" });
+  await ffmpegInst.load();
+  return ffmpegInst;
+}
+
+async function generateVideo(shots, onStatus) {
+  const ffmpeg = await loadFFmpeg(onStatus);
+  const prompts = shots.slice(0, 4);
+  while (prompts.length < 4) prompts.push(prompts[prompts.length - 1]);
+  for (let i = 0; i < 4; i++) {
+    onStatus && onStatus(`عم رسّم اللقطات (${i + 1}/4)…`);
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompts[i] + ", cinematic, high detail")}?width=1024&height=576&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
+    const buf = await fetch(url).then((r) => { if (!r.ok) throw new Error("image failed"); return r.arrayBuffer(); });
+    ffmpeg.FS("writeFile", `img${i}.jpg`, new Uint8Array(buf));
+  }
+  onStatus && onStatus("عم ركّب الفيديو…");
+  const args = [];
+  for (let i = 0; i < 4; i++) args.push("-loop", "1", "-t", "3", "-i", `img${i}.jpg`);
+  const zoom = (i) => `[${i}:v]zoompan=z='min(zoom+0.002,1.25)':d=75:s=1024x576:fps=25,setsar=1[v${i}]`;
+  args.push("-filter_complex", `${zoom(0)};${zoom(1)};${zoom(2)};${zoom(3)};[v0][v1][v2][v3]concat=n=4:v=1:a=0,format=yuv420p[v]`, "-map", "[v]", "-movflags", "+faststart", "out.mp4");
+  await ffmpeg.run(...args);
+  const data = ffmpeg.FS("readFile", "out.mp4");
+  for (let i = 0; i < 4; i++) { try { ffmpeg.FS("unlink", `img${i}.jpg`); } catch {} }
+  try { ffmpeg.FS("unlink", "out.mp4"); } catch {}
+  return new Blob([data.buffer], { type: "video/mp4" });
+}
+
+function attachVideoTo(bub, blob) {
+  const url = URL.createObjectURL(blob);
+  const v = document.createElement("video");
+  v.controls = true; v.loop = true; v.muted = true; v.autoplay = true; v.playsInline = true;
+  v.style.cssText = "max-width:100%;border-radius:14px;margin:10px 0;border:1px solid var(--border)";
+  v.src = url;
+  const dl = document.createElement("a");
+  dl.href = url; dl.download = "zaki-video.mp4";
+  dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
+  dl.textContent = "⬇ نزّل الفيديو (MP4)";
+  bub.append(v, document.createElement("br"), dl);
+}
+
 /* ---------------- tools (image / wiki / weather / web) ---------------- */
 function extractTags(text) {
   const images = [];
@@ -459,6 +511,13 @@ async function send(text) {
     if (!prompt) { toast("اكتب وصف الصورة بعد /imagine"); return; }
     pushUser(`ارسم: ${prompt}`);
     pushAssistant("", { images: [{ prompt, seed: Math.floor(Math.random() * 1e6) }] });
+    return;
+  }
+  if (text.startsWith("/video")) {
+    const prompt = text.slice(6).trim();
+    if (!prompt) { toast("اكتب وصف الفيديو بعد /video"); return; }
+    pushUser(`فيديو: ${prompt}`);
+    runVideoAssistant([prompt, prompt + ", different angle", prompt + ", close up", prompt + ", wide shot"]);
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
@@ -599,6 +658,23 @@ async function runAssistantFollowup(contextMsg) {
   }
 }
 
+async function runVideoAssistant(shots) {
+  const m = pushAssistant("🎬 عم جهّز الفيديو…");
+  state.sending = true;
+  $("#sendBtn").disabled = true;
+  try {
+    const blob = await generateVideo(shots, (s) => { m.content = "🎬 " + s; renderChat(); });
+    m.content = "🎬 جهز الفيديو! شغّله أو نزّله:";
+    renderChat();
+    const bub = document.querySelector("#messages .msg:last-child .bubble");
+    if (bub) attachVideoTo(bub, blob);
+  } catch (e) {
+    m.content = "⚠️ ما قدرت أركّب الفيديو هلأ (المتصفح مشغول أو الذاكرة قليلة). جرّب وصف أقصر.";
+    renderChat();
+  }
+  finishSend();
+}
+
 function finishSend() {
   state.sending = false;
   $("#sendBtn").disabled = false;
@@ -626,6 +702,7 @@ function scheduleLimitRetry(seconds) {
 
 /* ---------------- agent mode ---------------- */
 const AGENT_MAX_STEPS = 12;
+let pendingVideoBlob = null;
 
 function agentStepsEl(steps) {
   const det = document.createElement("details");
@@ -747,6 +824,17 @@ async function execAgentTool(act, images) {
       const mins = parseInt(m[1], 10);
       setReminder(mins, m[2].trim());
       return { icon: "⏰", title: `تذكير بعد ${mins} دقيقة`, detail: m[2].trim().slice(0, 140), feedback: `تم ضبط التذكير بعد ${mins} دقيقة. سيصل داخل التطبيق (وإشعار متصفح إذا مسموح) حتى لو غيّر المحادثة. ملاحظة: التذكير يعمل ما دام التطبيق مفتوحاً أو عند فتحه لاحقاً.` };
+    }
+    case "video": {
+      const shots = input.split("||").map((s) => s.trim()).filter(Boolean);
+      if (!shots.length) return { icon: "🎬", title: "توليد فيديو", detail: "ما انعطى وصف", feedback: "أرسل وصف اللقطات بالإنجليزي مفصولة بـ ||" };
+      try {
+        const blob = await generateVideo(shots, () => {});
+        pendingVideoBlob = blob;
+        return { icon: "🎬", title: "توليد فيديو", detail: shots.slice(0, 2).join(" | ").slice(0, 140), feedback: "تم توليد الفيديو وسيُعرض مع ردك النهائي. لا تضمّن أي رابط فيديو في final." };
+      } catch (e) {
+        return { icon: "🎬", title: "توليد فيديو", detail: "فشل التوليد", feedback: "تعذّر توليد الفيديو (ذاكرة المتصفح). اعتذر للمستخدم واقترح وصفاً أقصر، وأكمل final بدون فيديو." };
+      }
     }
     case "run": {
       if (!input) return { icon: "▶️", title: "تشغيل كود", detail: "ما انعطى كود", feedback: "لم يُرسل كود للتشغيل." };
@@ -884,6 +972,11 @@ async function runAgent() {
   }
 
   wrap.remove();
+  if (pendingVideoBlob) {
+    const bubs = document.querySelectorAll("#messages .msg.assistant .bubble");
+    var agentVideoBlob = pendingVideoBlob;
+    pendingVideoBlob = null;
+  }
   if (failed) {
     if (failed.gemini) {
       pushAssistant(`⚠️ مفتاح Gemini مش شغال (خطأ ${failed.status || ""}). جرّب تمسحه من ⚙️ الإعدادات وترجع للوضع الفوري.`, { agentSteps: steps });
@@ -894,6 +987,11 @@ async function runAgent() {
     const { clean, images: tagImgs } = extractTags(finalText);
     const allImgs = [...images, ...tagImgs.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) }))];
     pushAssistant(clean || finalText, { agentSteps: steps, ...(allImgs.length ? { images: allImgs } : {}) });
+    if (typeof agentVideoBlob !== "undefined" && agentVideoBlob) {
+      const bubs = document.querySelectorAll("#messages .msg.assistant .bubble");
+      const bub = bubs[bubs.length - 1];
+      if (bub) attachVideoTo(bub, agentVideoBlob);
+    }
   } else {
     pushAssistant("وصلت لحدّ الخطوات الأقصى قبل ما أخلص 😅 هيك عم يصير بالمهام الطويلة بالوضع المجاني — قولي «كمل» وبتابع من هون.", { agentSteps: steps });
   }
