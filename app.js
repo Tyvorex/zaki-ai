@@ -331,7 +331,7 @@ function renderSidebar() {
         if (chatSelected.has(c.id)) chatSelected.delete(c.id); else chatSelected.add(c.id);
         renderSidebar();
       };
-    } else div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
+    } else div.onclick = () => { $("#input").value = ""; state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
     if (!q && c.folder) { if (!folderBox.has(c.folder)) folderBox.set(c.folder, []); folderBox.get(c.folder).push(div); }
     else plainBox.push(div);
   }
