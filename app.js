@@ -2226,6 +2226,14 @@ async function send(text) {
     } catch { pushAssistant("ما زبط الحساب 🙈 تأكد من الأقواس والعمليات — مثلاً: /calc (5+3)*2"); }
     return;
   }
+  if (text === "/goal" || text.startsWith("/goal ") || text === "/هدف" || text.startsWith("/هدف ")) {
+    pushUser(text);
+    const n = parseInt(text.replace(/^\S+/, "").trim(), 10);
+    if (n > 0 && n <= 500) { localStorage.setItem("zaki_goal", String(n)); pushAssistant("🎯 تمام! هدفك اليومي صار **" + n + "** رسالة. تابع تقدمك من 📊 إحصائياتي."); }
+    else if (text.includes("0") && /\s0$/.test(text)) { localStorage.removeItem("zaki_goal"); pushAssistant("انلغى الهدف اليومي."); }
+    else { const g = localStorage.getItem("zaki_goal"); pushAssistant(g ? "🎯 هدفك اليومي: **" + g + "** رسالة — اليوم كتبت **" + todayMsgCount() + "**. غيّره بـ /goal 30 أو ألغيه بـ /goal 0" : "حط هدف يومي لعدد رسائلك: /goal 20 🎯"); }
+    return;
+  }
   if (text === "/reminders" || text === "/تذكيراتي") {
     pushUser(text);
     const list = [...state.reminders].sort((a, b) => a.at - b.at);
@@ -3052,7 +3060,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
-- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
@@ -3131,6 +3139,13 @@ function dayStreak() {
   return streak;
 }
 
+function todayMsgCount() {
+  const k = dayKey(Date.now());
+  let n = 0;
+  for (const c of state.chats) for (const m of c.messages) if (m.role === "user" && m.ts && dayKey(m.ts) === k) n++;
+  return n;
+}
+
 function renderStats() {
   const el = $("#statsBody");
   if (!el) return;
@@ -3149,6 +3164,11 @@ function renderStats() {
     ["🔤", "كلمة", state.chats.reduce((x, c) => x + c.messages.reduce((y, m) => y + ((m.content || "").trim() ? (m.content || "").trim().split(/\s+/).length : 0), 0), 0)],
   ];
   el.innerHTML = rows.map(([i, l, n]) => `<div class="stat"><b>${n}</b><span>${i} ${l}</span></div>`).join("");
+  const goal = parseInt(localStorage.getItem("zaki_goal") || "0", 10);
+  if (goal > 0) {
+    const done = todayMsgCount(), pct = Math.min(100, Math.round((done / goal) * 100));
+    el.innerHTML += '<div class="wordcloud-title">🎯 هدف اليوم: ' + done + " / " + goal + (done >= goal ? " ✅ حققته!" : "") + '</div><div class="goal-bar"><div class="goal-fill" style="width:' + pct + '%"></div></div>';
+  }
   const wc = wordCloudData(36);
   if (wc.length) {
     const esc = (w) => w.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
