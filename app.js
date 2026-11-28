@@ -2158,7 +2158,7 @@ async function send(text) {
     pushAssistant(`⏳ بلّش المؤقّت: **${mm[1]} دقيقة**${mm[2].trim() ? " — " + mm[2].trim() : ""}. شايف العدّاد فوق بيتحدّث كل ثانية.`);
     return;
   }
-  if (text.startsWith("/remind") || text.startsWith("/ذكرني") || text.startsWith("/ذكّرني")) {
+  if ((text.startsWith("/remind") && text !== "/reminders") || text.startsWith("/ذكرني") || text.startsWith("/ذكّرني")) {
     const rest = text.replace(/^\S+/, "").trim();
     const mm = rest.match(/^(\d+)\s+(.+)$/s);
     if (!mm) { pushUser(text); pushAssistant("استعملها هيك: `/remind 10 صلي العشا` — يعني الوقت بالدقايق وبعدين نص التذكير ⏰"); return; }
