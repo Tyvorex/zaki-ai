@@ -254,6 +254,7 @@ function renderSidebar() {
 function isLightEffective() {
   const mode = state.settings.themeMode || (state.settings.theme === "light" ? "light" : "dark");
   if (mode === "auto" && window.matchMedia) return matchMedia("(prefers-color-scheme: light)").matches;
+  if (mode === "night") { const hr = new Date().getHours(); return hr >= 7 && hr < 19; }
   return mode === "light";
 }
 
@@ -274,7 +275,9 @@ function renderChat() {
   const box = $("#messages");
   box.innerHTML = "";
   const chat = activeChat();
-  $("#emptyState").style.display = chat && chat.messages.length ? "none" : "flex";
+  const showEmpty = !(chat && chat.messages.length);
+  if (showEmpty && $("#emptyState").style.display === "none") rotateSugs();
+  $("#emptyState").style.display = showEmpty ? "flex" : "none";
   box.style.display = chat && chat.messages.length ? "block" : "none";
   if (!chat) return;
   if (chat.pinned && chat.pinned.length) {
@@ -422,6 +425,16 @@ function messageEl(m) {
     const speak = document.createElement("button");
     speak.textContent = "🔊 اسمع";
     speak.onclick = () => speakText(m.content);
+    const editA = document.createElement("button");
+    editA.textContent = "✏️ عدّل";
+    editA.title = "عدّل نص الرد يدوياً";
+    editA.onclick = () => {
+      const v = window.prompt("عدّل الرد:", m.content);
+      if (v === null) return;
+      m.content = v;
+      saveChats(); renderSidebar(); renderChat();
+      toast("اتعدّل الرد ✅");
+    };
     const regen = document.createElement("button");
     regen.textContent = "🔁 أعد";
     regen.title = "أعد توليد الرد";
@@ -434,7 +447,7 @@ function messageEl(m) {
     fwd.textContent = "➦ حوّل";
     fwd.title = "حوّل هالرسالة لمحادثة تانية";
     fwd.onclick = (e) => { e.stopPropagation(); openForwardPicker(e.clientX, e.clientY, m); };
-    acts.append(pinBtn(m), quote, fwd, copy, speak, regen);
+    acts.append(pinBtn(m), quote, fwd, copy, speak, editA, regen);
     bub.appendChild(acts);
   } else if (m.role === "user" && m.content) {
     const acts = document.createElement("div");
@@ -621,6 +634,35 @@ function initScrollBottom() {
     btn.classList.toggle("hidden", !up);
   });
   btn.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+}
+
+const SUG_POOL = [
+  "اشرحلي الثقوب السوداء ببساطة 🕳️",
+  "ارسملي أسد بيلبس نظارات 🦁",
+  "ساعدني أتعلم جافاسكريبت 💻",
+  "شو عرفت عني لهلأ؟ 🧠",
+  "اكتبلي قصة قصيرة عن روبوت وحيد 🤖",
+  "علّمني 5 كلمات إنجليزي جديدة 📚",
+  "شو فائدة شرب المي كتير؟ 💧",
+  "اعمللي خطة يوم منتج 📋",
+  "اشرحلي الذكاء الاصطناعي لطفل 🧒",
+  "ارسملي غروب على البحر 🌅",
+  "عطيني نكتة 😂",
+  "شو هي عادات النوم الصحية؟ 😴",
+];
+function rotateSugs() {
+  const box = document.querySelector(".suggestions");
+  if (!box) return;
+  const agent = box.querySelector(".agent-sug");
+  const picks = [...SUG_POOL].sort(() => Math.random() - 0.5).slice(0, 4);
+  box.querySelectorAll(".sug:not(.agent-sug)").forEach((b) => b.remove());
+  picks.forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "sug";
+    b.textContent = t;
+    b.onclick = () => { const inp = $("#input"); inp.value = t; $("#sendBtn").click(); };
+    box.insertBefore(b, agent);
+  });
 }
 
 function scrollBottom() {
@@ -994,6 +1036,7 @@ function setReminder(minutes, text) {
 }
 
 function checkReminders() {
+  if ((state.settings.themeMode || "") === "night") applyTheme();
   const now = Date.now();
   const due = state.reminders.filter((r) => r.at <= now);
   if (!due.length) return;
@@ -1927,6 +1970,7 @@ function init() {
     }
   });
 
+  rotateSugs();
   document.querySelectorAll(".sug").forEach((b) => (b.onclick = () => {
     if (b.classList.contains("agent-sug")) {
       if (!state.settings.agentMode) { state.settings.agentMode = true; saveSettings(); updateModeChip(); }
