@@ -133,6 +133,14 @@ function md(text) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
   tpl.querySelectorAll("pre code").forEach((c) => { try { hljs.highlightElement(c); } catch {} });
+  tpl.querySelectorAll("pre").forEach((pre) => {
+    const b = document.createElement("button");
+    b.className = "code-copy";
+    b.textContent = "📋";
+    b.title = "انسخ الكود";
+    b.onclick = () => { navigator.clipboard.writeText(pre.innerText).then(() => { b.textContent = "✅"; setTimeout(() => (b.textContent = "📋"), 1500); }); };
+    pre.appendChild(b);
+  });
   tpl.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
   return tpl.innerHTML;
 }
@@ -268,6 +276,14 @@ function messageEl(m) {
   bub.className = "bubble";
   detectDir(bub, m.content);
   bub.innerHTML = md(m.content) + renderImages(m);
+  if (m.videoShots && m.videoShots.length) {
+    const regenV = document.createElement("button");
+    regenV.className = "chip smart video-regen";
+    regenV.textContent = "🎬 أعد توليد الفيديو";
+    regenV.style.cursor = "pointer";
+    regenV.onclick = () => regenerateVideoInto(m, regenV);
+    bub.appendChild(regenV);
+  }
   if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
   if (m.role === "assistant" && m.content) {
@@ -539,6 +555,21 @@ async function generateVideo(shots, onStatus) {
   return new Blob(chunks, { type: mime || "video/webm" });
 }
 
+async function regenerateVideoInto(m, btn) {
+  btn.disabled = true;
+  btn.textContent = "🎬 عم جهّز…";
+  try {
+    const blob = await generateVideo(m.videoShots, (s) => { btn.textContent = "🎬 " + s; });
+    const bub = btn.closest(".bubble");
+    btn.remove();
+    if (bub) attachVideoTo(bub, blob);
+  } catch {
+    btn.disabled = false;
+    btn.textContent = "🎬 أعد توليد الفيديو";
+    toast("ما قدرت هلأ — جرّب بعد شوي");
+  }
+}
+
 function attachVideoTo(bub, blob) {
   const url = URL.createObjectURL(blob);
   const v = document.createElement("video");
@@ -670,6 +701,11 @@ async function send(text) {
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
   if (text === "/export") { exportChat(); return; }
+  if (text === "/clear") {
+    const chat0 = activeChat();
+    if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
+    return;
+  }
   if (text.startsWith("/note")) {
     const note = text.slice(5).trim();
     if (!note) { renderNotes(); $("#notesPanel").classList.remove("hidden"); return; }
@@ -826,6 +862,8 @@ async function runVideoAssistant(shots) {
   try {
     const blob = await generateVideo(shots, (s) => { m.content = "🎬 " + s; renderChat(); });
     m.content = "🎬 جهز الفيديو! شغّله أو نزّله:";
+    m.videoShots = shots;
+    saveChats();
     renderChat();
     const bub = document.querySelector("#messages .msg:last-child .bubble");
     if (bub) attachVideoTo(bub, blob);
@@ -864,6 +902,7 @@ function scheduleLimitRetry(seconds) {
 /* ---------------- agent mode ---------------- */
 const AGENT_MAX_STEPS = 12;
 let pendingVideoBlob = null;
+let pendingVideoShots = null;
 
 function agentStepsEl(steps) {
   const det = document.createElement("details");
@@ -997,6 +1036,7 @@ async function execAgentTool(act, images) {
       try {
         const blob = await generateVideo(shots, () => {});
         pendingVideoBlob = blob;
+        pendingVideoShots = shots;
         return { icon: "🎬", title: "توليد فيديو", detail: shots.slice(0, 2).join(" | ").slice(0, 140), feedback: "تم توليد الفيديو وسيُعرض مع ردك النهائي. لا تضمّن أي رابط فيديو في final." };
       } catch (e) {
         return { icon: "🎬", title: "توليد فيديو", detail: "فشل التوليد", feedback: "تعذّر توليد الفيديو (ذاكرة المتصفح). اعتذر للمستخدم واقترح وصفاً أقصر، وأكمل final بدون فيديو." };
@@ -1141,7 +1181,9 @@ async function runAgent() {
   if (pendingVideoBlob) {
     const bubs = document.querySelectorAll("#messages .msg.assistant .bubble");
     var agentVideoBlob = pendingVideoBlob;
+    var agentVideoShots = pendingVideoShots;
     pendingVideoBlob = null;
+    pendingVideoShots = null;
   }
   if (failed) {
     if (failed.gemini) {
@@ -1152,7 +1194,7 @@ async function runAgent() {
   } else if (finalText !== null) {
     const { clean, images: tagImgs } = extractTags(finalText);
     const allImgs = [...images, ...tagImgs.map((p) => ({ prompt: p, seed: Math.floor(Math.random() * 1e6) }))];
-    pushAssistant(clean || finalText, { agentSteps: steps, ...(allImgs.length ? { images: allImgs } : {}) });
+    pushAssistant(clean || finalText, { agentSteps: steps, ...(allImgs.length ? { images: allImgs } : {}), ...(typeof agentVideoShots !== "undefined" && agentVideoShots ? { videoShots: agentVideoShots } : {}) });
     if (typeof agentVideoBlob !== "undefined" && agentVideoBlob) {
       const bubs = document.querySelectorAll("#messages .msg.assistant .bubble");
       const bub = bubs[bubs.length - 1];
@@ -1249,6 +1291,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
+- \`/clear\` — مسح رسايل المحادثة الحالية
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
