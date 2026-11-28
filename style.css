@@ -381,3 +381,5 @@ body.amoled{
 
 .react-badge{display:inline-block;margin-top:6px;margin-inline-start:6px;background:var(--bg2,rgba(127,127,127,.18));border-radius:12px;padding:1px 8px;font-size:15px}
 .bubble{position:relative}
+
+@media print{body{background:#fff!important;color:#000!important;height:auto!important}.sidebar,#sidebar,.topbar,header,.composer,#composer,.msg-actions,.fold-toggle,.mood-chips,.msg-search,.toast{display:none!important}.main,#chat,#messages{overflow:visible!important;height:auto!important;max-height:none!important}.bubble{background:#fff!important;color:#000!important;border:1px solid #bbb!important;max-height:none!important}.bubble.folded{max-height:none!important}}
