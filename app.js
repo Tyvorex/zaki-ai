@@ -162,6 +162,23 @@ function renderSidebar() {
     if (q && !(c.title || "").includes(q) && !c.messages.some((m) => (m.content || "").includes(q))) continue;
     const div = document.createElement("div");
     div.className = "chat-item" + (c.id === state.activeId ? " active" : "");
+    div.draggable = true;
+    div.ondragstart = (e) => { try { e.dataTransfer.setData("text/plain", c.id); e.dataTransfer.effectAllowed = "move"; } catch {} div.classList.add("dragging"); };
+    div.ondragend = () => div.classList.remove("dragging");
+    div.ondragover = (e) => { e.preventDefault(); div.classList.add("drag-over"); };
+    div.ondragleave = () => div.classList.remove("drag-over");
+    div.ondrop = (e) => {
+      e.preventDefault();
+      div.classList.remove("drag-over");
+      let dragId = "";
+      try { dragId = e.dataTransfer.getData("text/plain"); } catch {}
+      if (!dragId || dragId === c.id) return;
+      const dragged = state.chats.find((x) => x.id === dragId);
+      if (!dragged) return;
+      dragged.updated = c.updated + 1;
+      saveChats(); renderSidebar();
+      toast("رُتّبت المحادثات ↕");
+    };
     const title = document.createElement("span");
     title.className = "t";
     title.textContent = c.title || "محادثة";
@@ -224,7 +241,7 @@ function renderSidebar() {
     if (lastM) {
       let plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
       if (/^[{"[]/.test((lastM.content || "").trim())) plain = "";
-      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.music ? "🎵 موسيقى" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
+      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.music ? "🎵 موسيقى" : lastM.voice ? "🎤 صوتية" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
       prev.textContent = snippet + (snippet.length >= 46 ? "…" : "");
     }
     prev.textContent += (prev.textContent ? " · " : "") + c.messages.length + " ✉";
@@ -441,6 +458,10 @@ function messageEl(m) {
     bub.appendChild(regenM);
     const mb = MEDIA_BLOBS.get(m);
     if (mb) attachMusicTo(bub, mb, { moodName: MUSIC_MOODS[m.music.mood] ? MUSIC_MOODS[m.music.mood].name : "" });
+  }
+  if (m.voice) {
+    const vb = MEDIA_BLOBS.get(m);
+    if (vb) attachVoiceTo(bub, vb);
   }
   if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
@@ -1325,6 +1346,64 @@ async function regenerateMusicInto(m, btn) {
     btn.disabled = false; btn.textContent = "🎵 أعد توليد الموسيقى";
     toast("ما قدرت هلأ — جرّب بعد شوي");
   }
+}
+
+/* ---------------- voice messages (MediaRecorder) ---------------- */
+let voiceRec = null, voiceChunks = [], voiceStart = 0;
+async function toggleVoiceRec() {
+  if (voiceRec) { try { voiceRec.stop(); } catch {} return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { toast("المتصفح ما بيدعم التسجيل 🎤"); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    voiceRec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    voiceChunks = [];
+    voiceRec.ondataavailable = (e) => { if (e.data && e.data.size) voiceChunks.push(e.data); };
+    voiceRec.onstop = () => {
+      const dur = Math.round((Date.now() - voiceStart) / 1000);
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(voiceChunks, { type: voiceRec.mimeType || "audio/webm" });
+      voiceRec = null;
+      $("#voiceBtn").classList.remove("recording");
+      if (blob.size < 2000 || dur < 1) { toast("التسجيل قصير كتير — جرّب مرة تانية"); return; }
+      pushVoiceMessage(blob, dur);
+    };
+    voiceStart = Date.now();
+    voiceRec.start(250);
+    $("#voiceBtn").classList.add("recording");
+    toast("🎤 عم سجّل… اضغط 🎤 مرة تانية للإرسال");
+  } catch (e) {
+    voiceRec = null;
+    toast("ما قدرت أوصل للمايك — إذن الصوت مرفوض");
+  }
+}
+
+function pushVoiceMessage(blob, dur) {
+  let chat = activeChat();
+  if (!chat) {
+    chat = { id: uid(), title: "رسالة صوتية", messages: [], updated: Date.now() };
+    state.chats.push(chat);
+    state.activeId = chat.id;
+  }
+  const mm = Math.floor(dur / 60), ss = String(dur % 60).padStart(2, "0");
+  const m = { role: "user", content: `🎤 رسالة صوتية (${mm}:${ss})`, ts: Date.now(), voice: { dur } };
+  chat.messages.push(m);
+  chat.updated = Date.now();
+  MEDIA_BLOBS.set(m, blob);
+  saveChats(); renderSidebar(); renderChat(); scrollBottom();
+  toast("انبعتت الرسالة الصوتية ✅");
+}
+
+function attachVoiceTo(bub, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("audio");
+  a.controls = true; a.src = url;
+  a.style.cssText = "width:100%;margin:8px 0;display:block";
+  const dl = document.createElement("a");
+  dl.href = url; dl.download = "zaki-voice.webm";
+  dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
+  dl.textContent = "⬇ نزّل الرسالة";
+  bub.append(a, document.createElement("br"), dl);
 }
 
 /* ---------------- tools (image / wiki / weather / web) ---------------- */
@@ -2430,6 +2509,7 @@ function init() {
   };
 
   $("#micBtn").onclick = toggleMic;
+  $("#voiceBtn").onclick = toggleVoiceRec;
   $("#themeBtn").onclick = () => {
     state.settings.themeMode = isLightEffective() ? "dark" : "light";
     saveSettings(); applyTheme();
