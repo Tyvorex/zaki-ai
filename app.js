@@ -155,6 +155,8 @@ function renderSidebar() {
   const list = $("#chatList");
   list.innerHTML = "";
   const q = (state.chatQuery || "").trim();
+  const folderBox = new Map();
+  const plainBox = [];
   for (const c of [...state.chats].sort((a, b) => ((b.starred ? 1 : 0) - (a.starred ? 1 : 0)) || b.updated - a.updated)) {
     if (q && !(c.title || "").includes(q) && !c.messages.some((m) => (m.content || "").includes(q))) continue;
     const div = document.createElement("div");
@@ -203,9 +205,32 @@ function renderSidebar() {
     star.textContent = c.starred ? "📌" : "📍";
     star.title = c.starred ? "شيل التثبيت" : "ثبّت المحادثة فوق";
     star.onclick = (e) => { e.stopPropagation(); c.starred = !c.starred; saveChats(); renderSidebar(); };
-    div.append(title, star, del);
+    const fold = document.createElement("button");
+    fold.className = "del";
+    fold.textContent = "📁";
+    fold.title = c.folder ? `المجلد: ${c.folder} — اضغط للتغيير` : "نقل لمجلد";
+    fold.onclick = (e) => {
+      e.stopPropagation();
+      const v = window.prompt("اسم المجلد (فاضي = بدون مجلد):", c.folder || "");
+      if (v === null) return;
+      c.folder = v.trim().slice(0, 40);
+      saveChats(); renderSidebar();
+    };
+    div.append(title, star, fold, del);
     div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
-    list.appendChild(div);
+    if (!q && c.folder) { if (!folderBox.has(c.folder)) folderBox.set(c.folder, []); folderBox.get(c.folder).push(div); }
+    else plainBox.push(div);
+  }
+  plainBox.forEach((d) => list.appendChild(d));
+  if (!q) for (const [name, items] of [...folderBox.entries()].sort((x, y) => x[0].localeCompare(y[0], "ar"))) {
+    const det = document.createElement("details");
+    det.className = "folder";
+    det.open = true;
+    const sum = document.createElement("summary");
+    sum.textContent = `📁 ${name} · ${items.length}`;
+    det.appendChild(sum);
+    items.forEach((d) => det.appendChild(d));
+    list.appendChild(det);
   }
   $("#memCount").textContent = state.memory.length;
   const nc = $("#notesCount"); if (nc) nc.textContent = state.notes.length;
@@ -449,6 +474,15 @@ function openReactPicker(x, y, m) {
 function closeReactPicker() { const p = $("#reactPicker"); if (p) p.classList.add("hidden"); reactTarget = null; }
 document.addEventListener("click", (e) => { const p = $("#reactPicker"); if (p && !p.classList.contains("hidden") && !p.contains(e.target)) closeReactPicker(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeReactPicker(); });
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) {
+    e.preventDefault();
+    const b = $("#msgSearchBtn"); if (b) b.click();
+  } else if (e.altKey && !e.ctrlKey && (e.code === "KeyN")) {
+    e.preventDefault();
+    const n = $("#newChat"); if (n) n.click();
+  }
+});
 
 function applyAccent() {
   const acc = state.settings.accent;
@@ -1553,8 +1587,13 @@ ${body}`).then(() => toast("اتنسخت كل المحادثة ✅")).catch(() =
 function exportChat() {
   const chat = activeChat();
   if (!chat) { toast("مافي محادثة"); return; }
-  const body = chat.messages.map((m) => `## ${m.role === "user" ? "أنت" : "زكي"}\n\n${m.content}\n`).join("\n");
-  const blob = new Blob([`# ${chat.title}\n\n${body}`], { type: "text/markdown" });
+  const iso = (t) => { try { return new Date(t).toISOString(); } catch { return ""; } };
+  const fm = ["---", `title: ${(chat.title || "محادثة").replace(/"/g, "'")}`, `exported: ${iso(Date.now())}`, `messages: ${chat.messages.length}`, "---", ""].join("\n");
+  const body = chat.messages.map((m) => {
+    const t = m.ts ? iso(m.ts).slice(0, 16).replace("T", " ") + " UTC" : "";
+    return `## ${m.role === "user" ? "أنت" : "زكي"}${t ? ` · ${t}` : ""}\n\n${m.content}\n`;
+  }).join("\n");
+  const blob = new Blob([`# ${chat.title}\n\n${fm}\n${body}`], { type: "text/markdown" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `zaki-${chat.id}.md`;
@@ -1614,7 +1653,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥
+ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
