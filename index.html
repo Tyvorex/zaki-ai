@@ -47,6 +47,7 @@
   <div id="chatList" class="chat-list"></div>
   <div class="side-foot">
     <button id="memoryBtn" class="ghost-btn">🧠 الذاكرة <span id="memCount" class="pill">0</span></button>
+    <button id="notesBtn" class="ghost-btn">📝 الملاحظات <span id="notesCount" class="pill">0</span></button>
     <button id="settingsBtn" class="ghost-btn">⚙️ الإعدادات</button>
   </div>
 </aside>
@@ -103,6 +104,19 @@
     <ul id="memoryList"></ul>
     <div class="panel-actions">
       <button id="clearMemory" class="danger-btn">مسح الكل</button>
+      <button class="closePanel btn-primary small">تم</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Notes panel ===== -->
+<div id="notesPanel" class="panel hidden">
+  <div class="panel-card">
+    <h3>📝 ملاحظاتك</h3>
+    <p class="panel-sub">اكتب /note وبعدها أي ملاحظة بتنحفظ هون، أو خلّي زكي يحفظها عنك بوضع الوكيل.</p>
+    <ul id="notesList"></ul>
+    <div class="panel-actions">
+      <button id="clearNotes" class="danger-btn">مسح الكل</button>
       <button class="closePanel btn-primary small">تم</button>
     </div>
   </div>
