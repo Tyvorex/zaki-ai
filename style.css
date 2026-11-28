@@ -212,3 +212,8 @@ body[data-fontsize="small"] .chat-item .t{font-size:13px}
 body[data-fontsize="large"] .chat-item .t{font-size:16px}
 .fld.check{display:flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer}
 .fld.check input{width:auto}
+
+/* code copy + video regen */
+pre{position:relative}
+.code-copy{position:absolute;top:6px;inset-inline-end:6px;font-size:13px;padding:2px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--border);color:var(--text);cursor:pointer;z-index:2}
+.video-regen{display:inline-block;margin-top:8px}
