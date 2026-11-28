@@ -422,7 +422,7 @@ function pollEl(p) {
   const total = p.votes.reduce((a, b) => a + b, 0);
   p.opts.forEach((opt, i) => {
     const btn = document.createElement("button");
-    btn.className = "poll-opt" + (p.mine === i ? " mine" : "");
+    btn.className = "poll-opt" + (p.mine === i ? " mine" : "") + (p.closed ? " off" : "");
     const pct = total ? Math.round((p.votes[i] / total) * 100) : 0;
     const bar = document.createElement("i");
     bar.className = "poll-bar";
@@ -434,6 +434,7 @@ function pollEl(p) {
     cnt.textContent = total ? `${p.votes[i]} (${pct}%)` : "";
     btn.append(bar, lbl, cnt);
     btn.onclick = () => {
+      if (p.closed) return;
       if (p.mine >= 0) p.votes[p.mine]--;
       p.mine = i;
       p.votes[i]++;
@@ -441,6 +442,30 @@ function pollEl(p) {
     };
     box.appendChild(btn);
   });
+  const foot = document.createElement("div");
+  foot.className = "poll-foot";
+  const tot = document.createElement("span");
+  tot.textContent = "المجموع: " + total + (total === 1 ? " صوت" : " أصوات");
+  foot.appendChild(tot);
+  if (p.closed) {
+    box.classList.add("closed");
+    const max = Math.max.apply(null, p.votes);
+    const winners = p.opts.filter((_, i) => p.votes[i] === max && max > 0);
+    const win = document.createElement("div");
+    win.className = "poll-winner";
+    if (winners.length > 1) win.textContent = "🤝 تعادل بين: " + winners.join("، ") + " (" + max + " لكل وحدة)";
+    else if (winners.length) win.textContent = "🏆 الرابح: " + winners[0] + " — " + max + (max === 1 ? " صوت" : " أصوات") + " (" + (total ? Math.round((max / total) * 100) : 0) + "%)";
+    else win.textContent = "🔒 انتهى التصويت بلا أصوات";
+    box.appendChild(win);
+  } else {
+    const closeB = document.createElement("button");
+    closeB.className = "chip smart";
+    closeB.style.cursor = "pointer";
+    closeB.textContent = "🔒 أنهِ التصويت";
+    closeB.onclick = () => { p.closed = true; saveChats(); renderChat(); };
+    foot.appendChild(closeB);
+  }
+  box.appendChild(foot);
   return box;
 }
 
@@ -721,6 +746,36 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+function toggleShortcutsOverlay(force) {
+  let ov = $("#shortcutsOverlay");
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.id = "shortcutsOverlay";
+    ov.className = "shortcuts-overlay hidden";
+    ov.innerHTML = '<div class="shortcuts-card"><h3>⌨️ اختصارات زكي</h3>' +
+      '<div class="sc-row"><span>إرسال الرسالة</span><b>Enter</b></div>' +
+      '<div class="sc-row"><span>سطر جديد بالرسالة</span><b>Shift + Enter</b></div>' +
+      '<div class="sc-row"><span>بحث بالرسايل</span><b>Ctrl + K</b></div>' +
+      '<div class="sc-row"><span>محادثة جديدة</span><b>Alt + N</b></div>' +
+      '<div class="sc-row"><span>إغلاق القوائم والمنبثقات</span><b>Esc</b></div>' +
+      '<div class="sc-row"><span>هاي القائمة</span><b>؟</b></div>' +
+      '<button class="btn-primary small sc-close">تم</button></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.classList.contains("sc-close")) ov.classList.add("hidden"); });
+  }
+  const show = typeof force === "boolean" ? force : ov.classList.contains("hidden");
+  ov.classList.toggle("hidden", !show);
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const ov = $("#shortcutsOverlay");
+    if (ov && !ov.classList.contains("hidden")) { ov.classList.add("hidden"); return; }
+  }
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+  if (e.key === "?" || e.key === "؟") { e.preventDefault(); toggleShortcutsOverlay(); }
+});
+
 const CHAT_ACCENTS = [
   { a: "#7c3aed", b: "#06b6d4", n: "بنفسجي" },
   { a: "#2563eb", b: "#0ea5e9", n: "أزرق" },
@@ -798,6 +853,7 @@ setInterval(() => {
   if (doneNow.length) {
     doneNow.forEach((t) => (t.rang = true));
     try { beep(); } catch {}
+    doneNow.forEach((t) => { if (t.onDone) { const f = t.onDone; t.onDone = null; setTimeout(f, 1200); } });
     setTimeout(() => { doneNow.forEach((t) => timers.splice(timers.indexOf(t), 1)); renderTimers(); }, 8000);
   }
 }, 1000);
@@ -2035,6 +2091,40 @@ async function send(text) {
     renderSidebar();
     return;
   }
+  if (text.startsWith("/focus") || text.startsWith("/تركيز")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    if (/^(stop|إيقاف|ايقاف|قف|انهاء|إنهاء)$/.test(rest)) {
+      let n = 0;
+      for (let i = timers.length - 1; i >= 0; i--) if (timers[i].pomo) { timers.splice(i, 1); n++; }
+      renderTimers();
+      pushUser(text);
+      pushAssistant(n ? "⏹ وقّفت جلسة التركيز (" + n + (n === 1 ? " مؤقت" : " مؤقتات") + "). خذ نفس 🌿" : "ما في جلسة تركيز شغالة 🍅");
+      return;
+    }
+    const nums = rest.match(/[\d.]+/g) || [];
+    const work = Math.min(120, Math.max(5, parseFloat(nums[0]) || 25));
+    const brk = Math.min(60, Math.max(2, parseFloat(nums[1]) || 5));
+    const cycles = Math.min(8, Math.max(1, parseInt(nums[2]) || 4));
+    pushUser(text);
+    const runCycle = (i) => {
+      if (i > cycles) {
+        pushAssistant("🎉 خلّصت كل جلسات التركيز (" + cycles + ")! شغل أسطوري — خذ بريك طويل 🌟");
+        saveChats(); renderChat(); renderSidebar();
+        return;
+      }
+      const wt = { id: uid(), ends: Date.now() + work * 60000, label: "🍅 تركيز " + i + "/" + cycles, pomo: true };
+      wt.onDone = () => {
+        toast("خلصت جلسة التركيز " + i + " — وقت البريك ☕");
+        const bt = { id: uid(), ends: Date.now() + brk * 60000, label: "☕ بريك " + i + "/" + cycles, pomo: true };
+        bt.onDone = () => { toast("خلص البريك — رجوع للتركيز 💪"); runCycle(i + 1); };
+        timers.push(bt); renderTimers();
+      };
+      timers.push(wt); renderTimers();
+    };
+    runCycle(1);
+    pushAssistant("🍅 بدأنا **بومودورو**: " + work + " دقيقة تركيز + " + brk + " بريك، " + cycles + (cycles === 1 ? " جلسة" : " جلسات") + ". العداد فوق بينقلك بين الجلسات لحاله — /focus stop يوقفها.");
+    return;
+  }
   if (text === "/dice") { pushUser(text); pushAssistant(`🎲 طلع معك: **${1 + Math.floor(Math.random() * 6)}**`); return; }
   if (text === "/coin" || text === "/coinflip") { pushUser(text); pushAssistant(`🪙 ${Math.random() < 0.5 ? "**صورة**" : "**كتابة**"}`); return; }
   if (text === "/quote") { pushUser(text); pushAssistant("💬 " + QUOTES[Math.floor(Math.random() * QUOTES.length)]); return; }
@@ -2772,10 +2862,11 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/export\` — تنزيل المحادثة Markdown
 - \`/clear\` — مسح رسايل المحادثة الحالية
 - \`/summary\` — تلخيص المحادثة الحالية 🗒️
-- \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
+- \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
+- /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة
+ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
