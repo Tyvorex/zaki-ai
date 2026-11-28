@@ -46,6 +46,9 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"weather","input":"city name"} — current weather and 3-day forecast for a city.
 {"type":"tool","tool":"web","input":"https://full-url"} — read the content of a web page or link the user gave you.
 {"type":"tool","tool":"remind","input":"minutes | reminder text"} — set a reminder, e.g. "10 | راجع الواجب".
+{"type":"tool","tool":"run","input":"javascript code"} — run JavaScript code and get its console output/result. Use it to test code, compute, or demo.
+{"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
+{"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
 
@@ -717,8 +720,46 @@ async function execAgentTool(act, images) {
       setReminder(mins, m[2].trim());
       return { icon: "⏰", title: `تذكير بعد ${mins} دقيقة`, detail: m[2].trim().slice(0, 140), feedback: `تم ضبط التذكير بعد ${mins} دقيقة. سيصل داخل التطبيق (وإشعار متصفح إذا مسموح) حتى لو غيّر المحادثة. ملاحظة: التذكير يعمل ما دام التطبيق مفتوحاً أو عند فتحه لاحقاً.` };
     }
+    case "run": {
+      if (!input) return { icon: "▶️", title: "تشغيل كود", detail: "ما انعطى كود", feedback: "لم يُرسل كود للتشغيل." };
+      const logs = [];
+      const fakeConsole = { log: (...a) => logs.push(a.map((x) => { try { return typeof x === "string" ? x : JSON.stringify(x); } catch { return String(x); } }).join(" ")), error: (...a) => logs.push("خطأ: " + a.join(" ")), warn: (...a) => logs.push("تحذير: " + a.join(" ")), info: (...a) => logs.push(a.join(" ")) };
+      try {
+        const fn = new Function("console", `"use strict";\n${input}`);
+        const ret = fn(fakeConsole);
+        if (ret !== undefined) logs.push("⇐ " + (() => { try { return JSON.stringify(ret); } catch { return String(ret); } })());
+        const out = logs.join("\n") || "(بلا مخرجات)";
+        return { icon: "▶️", title: "تشغيل كود جافاسكريبت", detail: out.slice(0, 160), feedback: `مخرجات الكود:\n${out.slice(0, 2000)}` };
+      } catch (e) {
+        return { icon: "▶️", title: "تشغيل كود جافاسكريبت", detail: "خطأ: " + e.message, feedback: `خطأ بالتشغيل: ${e.message}\nمخرجات قبل الخطأ:\n${logs.join("\n").slice(0, 1000)}` };
+      }
+    }
+    case "currency": {
+      const m = /^\s*([\d.,]+)\s*([A-Za-z]{3})\s*(?:to|\-?>|ب)?\s*([A-Za-z]{3})\s*$/.exec(input);
+      if (!m) return { icon: "💱", title: "تحويل عملة", detail: "صيغة غير مفهومة", feedback: "الصيغة: المبلغ FROM TO — مثال: 100 USD CAD" };
+      try {
+        const amount = parseFloat(m[1].replace(/,/g, ""));
+        const from = m[2].toUpperCase(), to = m[3].toUpperCase();
+        const j = await fetch(`https://api.frankfurter.app/latest?amount=${amount}&from=${from}&to=${to}`).then((r) => r.json());
+        if (j && j.rates && j.rates[to] != null) {
+          const res = `${amount} ${from} = ${j.rates[to]} ${to}`;
+          return { icon: "💱", title: "تحويل عملة", detail: res, feedback: `${res} (سعر البنك المركزي الأوروبي بتاريخ ${j.date})` };
+        }
+        return { icon: "💱", title: "تحويل عملة", detail: "عملة غير معروفة", feedback: "تعذّر التحويل — تأكد من رموز العملات (مثل USD, CAD, EUR, SAR, AED, JOD)." };
+      } catch { return { icon: "💱", title: "تحويل عملة", detail: "خطأ اتصال", feedback: "تعذّر جلب سعر الصرف حالياً." }; }
+    }
+    case "translate": {
+      const m = /^\s*([A-Za-z]{2})\s*[|\-،,]\s*([\s\S]+)$/.exec(input);
+      if (!m) return { icon: "🌍", title: "ترجمة", detail: "صيغة غير مفهومة", feedback: "الصيغة: لغة-الهدف | النص — مثال: en | شو أخبارك" };
+      try {
+        const j = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${m[1].toLowerCase()}&dt=t&q=${encodeURIComponent(m[2].slice(0, 1500))}`).then((r) => r.json());
+        const out = j && j[0] ? j[0].map((s) => s[0]).join("") : "";
+        if (out) return { icon: "🌍", title: `ترجمة إلى ${m[1]}`, detail: out.slice(0, 160), feedback: `الترجمة: ${out}` };
+      } catch {}
+      return { icon: "🌍", title: "ترجمة", detail: "فشلت", feedback: "تعذّرت الترجمة حالياً — ترجم من معرفتك إن أمكن." };
+    }
     default:
-      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind — أو أرسل final." };
+      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind, run, currency, translate — أو أرسل final." };
   }
 }
 
