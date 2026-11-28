@@ -269,3 +269,19 @@ pre{position:relative}
 .folder>summary::-webkit-details-marker{display:none}
 .folder>summary:hover{color:var(--text)}
 .folder .chat-item{margin-inline-start:10px}
+
+/* batch 18: sidebar previews, code LTR, mobile pass */
+.chat-item .txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.chat-item .prev{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+.bubble pre{direction:ltr;text-align:left}
+.bubble pre code{direction:ltr;unicode-bidi:isolate}
+@media(max-width:560px){
+  #sidebar{width:min(86vw,320px);min-width:0}
+  .panel-card{width:calc(100vw - 28px);max-height:86vh;overflow-y:auto;padding:18px}
+  .msg{padding:0 8px;gap:8px}
+  .msg .avatar{width:28px;height:28px;font-size:13px}
+  .sug{font-size:13px;padding:8px 14px}
+  .input-row{padding:0 4px}
+  .scroll-bottom{bottom:96px;inset-inline-start:12px}
+  .welcome-card{width:calc(100vw - 32px);padding:22px}
+}
