@@ -47,7 +47,9 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
 
 Rules:
-- Use tools for facts you are unsure of; never invent facts you could look up.
+- Always start with a plan step; never jump straight to final. Execute the plan with the right tools before finishing.
+- Never guess the current date or time — use the time tool. Never invent facts you could look up with wiki.
+- Use tools for facts you are unsure of.
 - The app executes each tool and sends you the result; continue the plan from there.
 - Do not repeat a tool with the same input after it failed.
 - When the goal is fully answered, reply with final. Include everything the user needs in final; mention sources lightly when you used wiki.
@@ -704,6 +706,11 @@ async function runAgent() {
       statusEl.textContent = "عم يفكّر…";
       convo.push({ role: "user", content: `نتيجة الأداة ${act.tool}:\n${res.feedback}\n\nكمل الخطة (أداة تانية) أو اعرض النتيجة النهائية (final) إذا خلصت.` });
     } else if (act.type === "final") {
+      if (steps.length === 0 && nudges < 2) {
+        nudges++;
+        convo.push({ role: "user", content: "لسا ما عملت شي. ابدأ بخطة plan، ونفّذ بالأدوات المناسبة قبل الرد النهائي: remember لحفظ معلومة بالذاكرة، time لمعرفة تاريخ ووقت اليوم (ممنوع تخمن التاريخ)، wiki للمعلومات." });
+        continue;
+      }
       finalText = String(act.content || "");
     } else {
       finalText = out;
