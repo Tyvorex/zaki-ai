@@ -361,10 +361,12 @@ function isLightEffective() {
 function applyTheme() {
   const light = isLightEffective();
   document.body.classList.toggle("light", light);
+  const amoled = !light && (state.settings.themeMode || "") === "amoled";
+  document.body.classList.toggle("amoled", amoled);
   const b = $("#themeBtn");
   if (b) b.textContent = light ? "🌙" : "☀️";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = light ? "#f4f6fb" : "#7c3aed";
+  if (meta) meta.content = light ? "#f4f6fb" : (amoled ? "#000000" : "#7c3aed");
 }
 
 if (window.matchMedia) {
@@ -2125,6 +2127,41 @@ async function send(text) {
     pushAssistant("🍅 بدأنا **بومودورو**: " + work + " دقيقة تركيز + " + brk + " بريك، " + cycles + (cycles === 1 ? " جلسة" : " جلسات") + ". العداد فوق بينقلك بين الجلسات لحاله — /focus stop يوقفها.");
     return;
   }
+  if (text.startsWith("/calc") || text.startsWith("/احسب")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    pushUser(text);
+    if (!rest) { pushAssistant("اكتب العملية بعد الأمر: /calc 18% من 240 أو /calc (5+3)*2 🧮"); return; }
+    let t = rest
+      .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+      .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+      .replace(/[×x✕]/gi, "*").replace(/[÷]/g, "/").replace(/\^/g, "**")
+      .replace(/[٪]/g, "%").replace(/[،,]/g, "")
+      .replace(/بالمية|بالمئة|نسبة/g, "%")
+      .replace(/من/g, " of ");
+    t = t.replace(/(\d+(?:\.\d+)?)\s*%\s*(?:of\s*)?(\d+(?:\.\d+)?)/gi, "($1/100*$2)");
+    t = t.replace(/of/gi, "*");
+    t = t.replace(/(\d+(?:\.\d+)?)%/g, "($1/100)");
+    if (!/^[0-9+\-*/().\s]+$/.test(t) || !/\d/.test(t)) { pushAssistant("ما فهمت العملية 🙈 جرّب أرقام و + - * / ( ) و % — مثلاً: /calc 18% من 240"); return; }
+    try {
+      const r = Function('"use strict"; return (' + t + ')')();
+      if (typeof r !== "number" || !isFinite(r)) throw 0;
+      const pretty = Math.abs(r) >= 1e12 ? r.toExponential(4) : parseFloat(r.toFixed(8)).toLocaleString("en-US", { maximumFractionDigits: 8 });
+      pushAssistant("🧮 **" + rest + "** = **" + pretty + "**");
+    } catch { pushAssistant("ما زبط الحساب 🙈 تأكد من الأقواس والعمليات — مثلاً: /calc (5+3)*2"); }
+    return;
+  }
+  if (text.startsWith("/later") || text.startsWith("/بعدين")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    const mm = rest.match(/^([\d.]+)\s+([\s\S]+)$/);
+    if (!mm) { pushUser(text); pushAssistant("استعملها هيك: /later 10 الرسالة — الدقايق وبعدين النص اللي بيتبعت 🕐 (خلي الصفحة مفتوحة)"); return; }
+    const mins = Math.max(0.05, parseFloat(mm[1]));
+    const payload = mm[2];
+    pushUser(text);
+    startTimer(mins, "📨 إرسال مجدول");
+    setTimeout(() => { try { send(payload); } catch {} }, mins * 60000);
+    pushAssistant("🕐 تمام — بعيد إرسال «" + (payload.length > 60 ? payload.slice(0, 60) + "…" : payload) + "» بعد **" + mm[1] + " دقيقة** (شايف العدّاد فوق — خلي الصفحة مفتوحة).");
+    return;
+  }
   if (text === "/dice") { pushUser(text); pushAssistant(`🎲 طلع معك: **${1 + Math.floor(Math.random() * 6)}**`); return; }
   if (text === "/coin" || text === "/coinflip") { pushUser(text); pushAssistant(`🪙 ${Math.random() < 0.5 ? "**صورة**" : "**كتابة**"}`); return; }
   if (text === "/quote") { pushUser(text); pushAssistant("💬 " + QUOTES[Math.floor(Math.random() * QUOTES.length)]); return; }
@@ -2864,6 +2901,8 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/summary\` — تلخيص المحادثة الحالية 🗒️
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
+- /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
 ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
