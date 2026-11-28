@@ -1949,8 +1949,7 @@ async function runVideoAssistant(shots) {
     if (bub) attachVideoTo(bub, blob);
   } catch (e) {
     m.content = "⚠️ ما قدرت أركّب الفيديو هلأ (المتصفح مشغول أو الذاكرة قليلة). جرّب وصف أقصر.";
-    renderChat();
-    renderSidebar();
+    saveChats(); renderChat(); renderSidebar();
   }
   finishSend();
 }
@@ -1967,8 +1966,7 @@ async function runMusicAssistant(spec) {
   } catch (e) {
     if (e && e.message === "no-offline-audio") m.content = "⚠️ المتصفح ما بيدعم توليد الصوت — جرّب كروم أو سفاري محدّث 🎵";
     else m.content = "⚠️ ما زبط اللحن هالمرة — جرّب نفس الأمر مرة تانية، كل مرة لحن جديد 🎵";
-    renderChat();
-    renderSidebar();
+    saveChats(); renderChat(); renderSidebar();
   }
   finishSend();
 }
