@@ -592,6 +592,26 @@ function initAccentPicker() {
   });
 }
 
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+  const b = $("#installBtn"); if (b) b.classList.remove("hidden");
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstall = null;
+  const b = $("#installBtn"); if (b) b.classList.add("hidden");
+  toast("انزّل التطبيق 📲");
+});
+function initInstallBtn() {
+  const b = $("#installBtn");
+  if (!b) return;
+  b.onclick = async () => {
+    if (!deferredInstall) { toast("التثبيت مو متاح هون — من قائمة المتصفح: Add to Home screen"); return; }
+    try { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; b.classList.add("hidden"); } catch {}
+  };
+}
+
 function initScrollBottom() {
   const box = $("#messages");
   const btn = $("#scrollBottom");
@@ -1049,6 +1069,17 @@ async function send(text) {
   if (text === "/clear") {
     const chat0 = activeChat();
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
+    return;
+  }
+  if (text.startsWith("/remind") || text.startsWith("/ذكرني") || text.startsWith("/ذكّرني")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    const mm = rest.match(/^(\d+)\s+(.+)$/s);
+    if (!mm) { pushUser(text); pushAssistant("استعملها هيك: `/remind 10 صلي العشا` — يعني الوقت بالدقايق وبعدين نص التذكير ⏰"); return; }
+    const mins = parseInt(mm[1], 10);
+    const r = setReminder(mins, mm[2].trim());
+    pushUser(text);
+    pushAssistant(`⏰ تم! بذكّرك بـ "**${mm[2].trim()}**" بعد ${mins} دقيقة (حوالي ${new Date(r.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}). تلاقيه بقائمة ⏰ التذكيرات.`);
+    renderSidebar();
     return;
   }
   if (text === "/dice") { pushUser(text); pushAssistant(`🎲 طلع معك: **${1 + Math.floor(Math.random() * 6)}**`); return; }
@@ -1749,7 +1780,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة
+ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -1837,6 +1868,7 @@ function renderStats() {
     ["🧠", "معلومة بالذاكرة", state.memory.length],
     ["📝", "ملاحظة", state.notes.length],
     ["🔥", "يوم متتالي", dayStreak()],
+    ["🔤", "كلمة", state.chats.reduce((x, c) => x + c.messages.reduce((y, m) => y + ((m.content || "").trim() ? (m.content || "").trim().split(/\s+/).length : 0), 0), 0)],
   ];
   el.innerHTML = rows.map(([i, l, n]) => `<div class="stat"><b>${n}</b><span>${i} ${l}</span></div>`).join("");
 }
@@ -2040,6 +2072,7 @@ function init() {
   applyTheme();
   applyAccent();
   initAccentPicker();
+  initInstallBtn();
   initScrollBottom();
   applyFontSize();
   checkReminders();
