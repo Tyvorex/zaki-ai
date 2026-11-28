@@ -217,3 +217,7 @@ body[data-fontsize="large"] .chat-item .t{font-size:16px}
 pre{position:relative}
 .code-copy{position:absolute;top:6px;inset-inline-end:6px;font-size:13px;padding:2px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--border);color:var(--text);cursor:pointer;z-index:2}
 .video-regen{display:inline-block;margin-top:8px}
+
+.send-btn.stopping { background: linear-gradient(135deg, #ef4444, #f97316) !important; }
+.backup-row { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
+.msg-ts { display: block; font-size: 10px; opacity: .45; margin-top: 4px; direction: ltr; text-align: end; }
