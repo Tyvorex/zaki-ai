@@ -335,3 +335,11 @@ pre{position:relative}
 .chat-item .chat-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 6px rgba(0,0,0,.4)}
 /* ---------- sing ---------- */
 .sing-play{margin-top:8px}
+
+/* ---------- date separators ---------- */
+.date-sep{align-self:center;width:fit-content;margin:14px auto 6px;background:var(--bg2);border:1px solid var(--border);border-radius:99px;padding:3px 14px;font-size:11.5px;color:var(--muted)}
+/* ---------- activity chart ---------- */
+.act-chart{display:flex;gap:4px;align-items:flex-end;justify-content:space-between;direction:ltr;padding:8px 2px 2px;margin-bottom:8px}
+.act-col{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1}
+.act-bar{width:100%;max-width:18px;background:var(--grad);border-radius:4px 4px 2px 2px;opacity:.9}
+.act-col span{font-size:10px;color:var(--muted)}
