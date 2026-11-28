@@ -7,7 +7,7 @@
 
 const $ = (s) => document.querySelector(s);
 
-const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders", notes: "zaki_notes" };
+const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders", notes: "zaki_notes", tour: "zaki_tour_seen" };
 const POLLINATIONS_URL = "https://text.pollinations.ai/";
 const IMAGE_URL = (prompt, seed) => {
   const parts = String(state.settings.imgSize || "1280x960").split("x");
@@ -234,6 +234,18 @@ function renderSidebar() {
       c.folder = v.trim().slice(0, 40);
       saveChats(); renderSidebar();
     };
+    const accB = document.createElement("button");
+    accB.className = "del";
+    accB.textContent = "🎨";
+    accB.title = c.accent && c.accent.n ? "لون المحادثة: " + c.accent.n + " — اضغط للتغيير" : "لوّن هالمحادثة";
+    accB.onclick = (e) => {
+      e.stopPropagation();
+      const cur = c.accent ? CHAT_ACCENTS.findIndex((x) => x.a === c.accent.a && x.b === c.accent.b) : -1;
+      const nxt = cur + 1;
+      if (nxt >= CHAT_ACCENTS.length) { delete c.accent; toast("رجعت المحادثة ع اللون الافتراضي 🎨"); }
+      else { c.accent = { a: CHAT_ACCENTS[nxt].a, b: CHAT_ACCENTS[nxt].b, n: CHAT_ACCENTS[nxt].n }; toast("لون المحادثة صار " + CHAT_ACCENTS[nxt].n + " 🎨"); }
+      saveChats(); renderSidebar(); renderChat();
+    };
     const lastM = c.messages[c.messages.length - 1];
     const prev = document.createElement("span");
     prev.className = "prev";
@@ -248,7 +260,13 @@ function renderSidebar() {
     const txt = document.createElement("div");
     txt.className = "txt";
     txt.append(title, prev);
-    div.append(txt, star, fold, del);
+    div.append(txt, accB, star, fold, del);
+    if (c.accent && c.accent.a) {
+      const dot = document.createElement("span");
+      dot.className = "chat-dot";
+      dot.style.background = "linear-gradient(135deg," + c.accent.a + "," + c.accent.b + ")";
+      div.prepend(dot);
+    }
     div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
     if (!q && c.folder) { if (!folderBox.has(c.folder)) folderBox.set(c.folder, []); folderBox.get(c.folder).push(div); }
     else plainBox.push(div);
@@ -290,6 +308,7 @@ if (window.matchMedia) {
 }
 
 function renderChat() {
+  applyAccent();
   const box = $("#messages");
   box.innerHTML = "";
   const chat = activeChat();
@@ -463,6 +482,7 @@ function messageEl(m) {
     const vb = MEDIA_BLOBS.get(m);
     if (vb) attachVoiceTo(bub, vb);
   }
+  if (m.sing) attachSingTo(bub, m.sing);
   if (m.agentSteps && m.agentSteps.length) bub.prepend(agentStepsEl(m.agentSteps));
   wrap.append(av, bub);
   if (m.role === "assistant" && m.content) {
@@ -628,8 +648,17 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+const CHAT_ACCENTS = [
+  { a: "#7c3aed", b: "#06b6d4", n: "بنفسجي" },
+  { a: "#2563eb", b: "#0ea5e9", n: "أزرق" },
+  { a: "#059669", b: "#84cc16", n: "أخضر" },
+  { a: "#db2777", b: "#f472b6", n: "وردي" },
+  { a: "#ea580c", b: "#facc15", n: "برتقالي" },
+  { a: "#dc2626", b: "#f97316", n: "أحمر" }
+];
 function applyAccent() {
-  const acc = state.settings.accent;
+  const _ac = activeChat();
+  const acc = (_ac && _ac.accent) || state.settings.accent;
   const root = document.documentElement;
   if (acc && acc.a && acc.b) {
     root.style.setProperty("--accent", acc.a);
@@ -640,8 +669,9 @@ function applyAccent() {
     root.style.removeProperty("--accent2");
     root.style.removeProperty("--grad");
   }
+  const gacc = state.settings.accent;
   document.querySelectorAll(".accent-sw").forEach((s) => {
-    s.classList.toggle("sel", !!(acc && s.dataset.a === acc.a && s.dataset.b === acc.b));
+    s.classList.toggle("sel", !!(gacc && s.dataset.a === gacc.a && s.dataset.b === gacc.b));
   });
 }
 
@@ -649,7 +679,9 @@ function initAccentPicker() {
   document.querySelectorAll(".accent-sw").forEach((s) => {
     s.onclick = () => {
       state.settings.accent = { a: s.dataset.a, b: s.dataset.b };
+      saveSettings();
       applyAccent();
+      toast("لون الواجهة اتغيّر 🎨");
     };
   });
 }
@@ -1348,6 +1380,125 @@ async function regenerateMusicInto(m, btn) {
   }
 }
 
+/* ---------------- /sing: lyrics sung over live music (Web Audio + speechSynthesis) ---------------- */
+let singCtl = null;
+function stopSing() {
+  if (!singCtl) return;
+  const c = singCtl; singCtl = null;
+  c.timers.forEach(clearTimeout);
+  try { speechSynthesis.cancel(); } catch {}
+  try { c.ctx.close(); } catch {}
+  if (c.btn) { c.btn.disabled = false; c.btn.textContent = "🎤 غنّيها 🎵"; }
+}
+function parseSingSpec(text) {
+  const spec = parseMusicSpec(text);
+  let lyrics = " " + text + " ";
+  for (const k in MUSIC_ALIASES) { if (MUSIC_ALIASES[k] === spec.mood) lyrics = lyrics.replace(new RegExp("(^|\\s)" + k + "(\\s|$)", "ig"), " "); }
+  lyrics = lyrics.replace(/\d{2,3}/, " ").replace(/\s+/g, " ").trim();
+  spec.lyrics = lyrics;
+  return spec;
+}
+function singSong(spec, btn) {
+  stopSing();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { toast("المتصفح ما بيدعم الصوت 🎵"); return; }
+  const M = MUSIC_MOODS[spec.mood] || MUSIC_MOODS.happy;
+  const SC = MUSIC_SCALES[M.scale];
+  const bpm = spec.bpm || Math.round((M.bpm[0] + M.bpm[1]) / 2);
+  const beat = 60 / bpm, bar = beat * 4;
+  const words = spec.lyrics.split(/\s+/).filter(Boolean).slice(0, 48);
+  if (!words.length) { toast("مافي كلمات 🎤"); return; }
+  const ctx = new AC();
+  try { ctx.resume(); } catch {}
+  const master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+  const filt = ctx.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = M.bright; filt.connect(master);
+  const deg = (d, oct) => M.root + 12 * (oct || 0) + SC[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
+  const now = ctx.currentTime + 0.08;
+  const startAt = now + bar;
+  const timers = [];
+  const bars = Math.ceil(words.length / 4) + 2;
+  for (let b2 = 0; b2 < bars; b2++) {
+    const ch = M.prog[b2 % M.prog.length];
+    const t0 = now + b2 * bar;
+    [0, 2, 4].forEach((iv) => {
+      const o = ctx.createOscillator(); o.type = "triangle";
+      o.frequency.value = midiHz(deg(ch + iv, 0) - 12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.15);
+      g.gain.setValueAtTime(0.12, Math.max(t0 + 0.16, t0 + bar - 0.12));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + bar);
+      o.connect(g); g.connect(filt);
+      o.start(t0); o.stop(t0 + bar + 0.05);
+    });
+  }
+  for (let b2 = 0; b2 < bars * 4; b2++) {
+    const t0 = now + b2 * beat;
+    if (b2 % 2 === 0) {
+      const o = ctx.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(130, t0); o.frequency.exponentialRampToValueAtTime(45, t0 + 0.09);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.5, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + 0.16);
+    }
+    const nb = ctx.createBuffer(1, 2205, 44100); const nd = nb.getChannelData(0);
+    for (let i2 = 0; i2 < nd.length; i2++) nd[i2] = (Math.random() * 2 - 1) * (1 - i2 / nd.length);
+    const ns = ctx.createBufferSource(); ns.buffer = nb;
+    const nf = ctx.createBiquadFilter(); nf.type = "highpass"; nf.frequency.value = 7000;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.10, t0); ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.05);
+    ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t0);
+  }
+  const canSpeak = "speechSynthesis" in window;
+  let d = 0;
+  words.forEach((w, i2) => {
+    d += ((w.charCodeAt(0) + w.length * 3 + i2) % 3) - 1;
+    if (d < -2) d = -2; if (d > 8) d = 8;
+    const t0 = startAt + i2 * beat;
+    const midi = deg(M.prog[Math.floor(i2 / 4) % M.prog.length] + d, 1);
+    const o = ctx.createOscillator(); o.type = "square";
+    o.frequency.value = midiHz(midi);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.10, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + beat * 0.9);
+    o.connect(g); g.connect(filt); o.start(t0); o.stop(t0 + beat);
+    if (canSpeak) timers.push(setTimeout(() => {
+      try {
+        const u = new SpeechSynthesisUtterance(w);
+        u.lang = hasArabic(w) ? "ar-SA" : "en-US";
+        u.pitch = Math.min(1.9, Math.max(0.5, 0.6 + (midi - 60) / 18));
+        u.rate = Math.min(1.6, Math.max(0.8, 0.7 + beat));
+        u.volume = 1;
+        speechSynthesis.speak(u);
+      } catch {}
+    }, Math.max(0, (t0 - ctx.currentTime) * 1000)));
+  });
+  const totalMs = (startAt + words.length * beat + bar - ctx.currentTime) * 1000;
+  timers.push(setTimeout(() => { stopSing(); }, totalMs));
+  singCtl = { ctx, timers, btn };
+  if (btn) { btn.textContent = "⏹ وقف الغناء"; btn.disabled = false; }
+  if (!canSpeak) toast("الغناء الصوتي مش مدعوم بهالمتصفح — بتسمع الموسيقى بس 🎵");
+}
+function attachSingTo(bub, sing) {
+  const b = document.createElement("button");
+  b.className = "chip smart sing-play";
+  b.style.cursor = "pointer";
+  b.textContent = "🎤 غنّيها 🎵";
+  b.onclick = () => {
+    if (singCtl) { stopSing(); return; }
+    b.disabled = true; b.textContent = "🎤 لحظة…";
+    try { singSong({ mood: sing.mood, bpm: sing.bpm, lyrics: sing.lyrics }, b); }
+    catch { b.disabled = false; b.textContent = "🎤 غنّيها 🎵"; toast("ما قدرت أغني هلأ 🎤"); }
+  };
+  bub.appendChild(b);
+}
+async function runSingAssistant(prompt) {
+  const spec = parseSingSpec(prompt);
+  if (!spec.lyrics) { pushAssistant("🎤 اكتب كلمات بعد الأمر — مثلاً: /sing فرحان يا ليل يا عين"); return; }
+  const m = pushAssistant("🎤🎵 أغنية \"" + spec.lyrics.slice(0, 60) + (spec.lyrics.length > 60 ? "…" : "") + "\" على جو " + MUSIC_MOODS[spec.mood].name + (spec.bpm ? " بسرعة " + spec.bpm + " BPM" : "") + " — اضغط غنّيها واسمعها!");
+  m.sing = { mood: spec.mood, bpm: spec.bpm || 0, lyrics: spec.lyrics };
+  saveChats(); renderChat();
+}
+
 /* ---------------- voice messages (MediaRecorder) ---------------- */
 let voiceRec = null, voiceChunks = [], voiceStart = 0;
 async function toggleVoiceRec() {
@@ -1549,6 +1700,13 @@ async function send(text) {
     const prompt = text.replace(/^\S+/, "").trim();
     pushUser(`موسيقى: ${prompt || "مفاجأة 🎲"}`);
     runMusicAssistant(parseMusicSpec(prompt));
+    return;
+  }
+  if (text.startsWith("/sing") || text.startsWith("/غني") || text.startsWith("/غنّي")) {
+    const prompt = text.replace(/^\S+/, "").trim();
+    if (!prompt) { toast("اكتب كلمات الأغنية بعد /sing 🎤"); return; }
+    pushUser("غناء: " + prompt);
+    runSingAssistant(prompt);
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
@@ -2308,6 +2466,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
 - /music فرحان — تلحين مقطوعة موسيقية 🎵 (فرحان، حزين، هادي، حماسي، لوفاي، شرقي — ومع رقم بتحدد السرعة BPM)
+- /sing فرحان يا ليل يا عين — بيغنّيلك كلماتك على لحن 🎤🎵 (الجو والسرعة متل /music)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
@@ -2472,7 +2631,13 @@ function init() {
   $("#welcomeStart").onclick = () => {
     localStorage.setItem(LS.seen, "1");
     $("#welcome").classList.add("hidden");
+    if (!localStorage.getItem(LS.tour)) setTimeout(startTour, 400);
   };
+  if (localStorage.getItem(LS.seen) && !localStorage.getItem(LS.tour)) setTimeout(startTour, 900);
+  const tourB = $("#tourBtn"); if (tourB) tourB.onclick = startTour;
+  $("#tourNext").onclick = () => { tourIdx++; showTourStep(); };
+  $("#tourBack").onclick = () => { if (tourIdx > 0) { tourIdx--; showTourStep(); } };
+  $("#tourSkip").onclick = endTour;
 
   $("#newChat").onclick = () => { state.activeId = null; renderSidebar(); renderChat(); closeSide(); $("#input").focus(); };
   $("#sendBtn").onclick = () => {
@@ -2645,5 +2810,64 @@ function init() {
   checkReminders();
   setInterval(checkReminders, 15000);
 }
+
+/* ---------------- onboarding tour ---------------- */
+const TOUR_STEPS = [
+  { sel: "#newChat", side: true, t: "محادثاتك من هون 💬", d: "ابدأ محادثة جديدة بأي وقت — كل شي بينحفظ بمتصفحك بس." },
+  { sel: "#chatList", side: true, t: "رتّبها ع مزاجك ↕️", d: "اسحب أي محادثة لإعادة ترتيبها، ثبّتها 📍، حطها بمجلد 📁، أو لوّنها 🎨. ودبل كلك على الاسم بيعيد تسميتها." },
+  { sel: "#input", t: "اكتب أي شي ✍️", d: "زكي بيحكي عربي وإنجليزي. جرّب /imagine لرسم صورة، /music لتلحين مقطوعة، /video لفيديو قصير، و/sing لأغنية من كلماتك." },
+  { sel: "#voiceBtn", t: "احكي بدل ما تكتب 🎤", d: "🎤 بيسجّل رسالة صوتية، و🎙️ بيكتب حكيك مباشرة بالحقل." },
+  { sel: "#agentToggle", t: "وضع الوكيل 🤖", d: "بيخطط وبينفّذ مهام بخطوات لحاله: طقس، بحث، ترجمة، عملات، تذكيرات وأكثر." },
+  { sel: "#memoryBtn", side: true, t: "بيتذكّرك 🧠", d: "من هون بتشوف شو بيتذكّر زكي عنك، وملاحظاتك وتذكيراتك وإحصائياتك." },
+  { sel: "#settingsBtn", side: true, t: "الإعدادات ⚙️", d: "فعّل الوضع الذكي بمفتاح Gemini المجاني، وغيّر الثيم واللون وحجم الخط، ونزّل نسخة احتياطية." }
+];
+let tourIdx = -1;
+function tourEls() { return { ov: $("#tour"), spot: $("#tourSpot"), card: $("#tourCard"), t: $("#tourTitle"), d: $("#tourText"), dots: $("#tourDots"), next: $("#tourNext"), back: $("#tourBack") }; }
+function startTour() {
+  const e2 = tourEls();
+  if (!e2.ov) return;
+  tourIdx = 0;
+  e2.ov.classList.remove("hidden");
+  showTourStep();
+}
+function endTour() {
+  tourIdx = -1;
+  const e2 = tourEls();
+  if (e2.ov) e2.ov.classList.add("hidden");
+  try { localStorage.setItem(LS.tour, "1"); } catch {}
+  closeSide();
+}
+function showTourStep() {
+  const s = TOUR_STEPS[tourIdx];
+  if (!s) { endTour(); return; }
+  const e2 = tourEls();
+  if (s.side) $("#sidebar").classList.add("open");
+  else closeSide();
+  e2.t.textContent = s.t;
+  e2.d.textContent = s.d;
+  e2.dots.textContent = (tourIdx + 1) + " / " + TOUR_STEPS.length;
+  e2.back.style.visibility = tourIdx === 0 ? "hidden" : "visible";
+  e2.next.textContent = tourIdx === TOUR_STEPS.length - 1 ? "خلصنا 🎉" : "التالي";
+  setTimeout(() => {
+    if (tourIdx < 0) return;
+    const el = document.querySelector(s.sel);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 6;
+    e2.spot.style.left = (r.left - pad) + "px";
+    e2.spot.style.top = (r.top - pad) + "px";
+    e2.spot.style.width = Math.max(20, r.width + pad * 2) + "px";
+    e2.spot.style.height = Math.max(20, r.height + pad * 2) + "px";
+    const cw = Math.min(330, window.innerWidth - 24);
+    e2.card.style.width = cw + "px";
+    const cx = Math.max(12, Math.min(window.innerWidth - cw - 12, r.left + r.width / 2 - cw / 2));
+    let cy = r.bottom + 14;
+    if (cy + 180 > window.innerHeight) cy = Math.max(12, r.top - 14 - 180);
+    e2.card.style.left = cx + "px";
+    e2.card.style.top = cy + "px";
+  }, s.side ? 330 : 40);
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tourIdx >= 0) endTour(); });
+window.addEventListener("resize", () => { if (tourIdx >= 0) showTourStep(); });
 
 document.addEventListener("DOMContentLoaded", init);
