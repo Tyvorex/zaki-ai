@@ -70,7 +70,7 @@ Known facts about the user:
 const state = {
   chats: [],
   activeId: null,
-  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false, theme: "dark" },
+  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false, theme: "dark", fontSize: "normal", autoRead: false },
   chatQuery: "",
   memory: [],
   reminders: [],
@@ -109,6 +109,23 @@ function toast(msg, ms = 3200) {
   t.classList.remove("hidden");
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+function toastAction(msg, actionLabel, onAction, ms = 6000) {
+  const t = $("#toast");
+  t.textContent = msg + " ";
+  const b = document.createElement("button");
+  b.className = "toast-action";
+  b.textContent = actionLabel;
+  b.onclick = () => { t.classList.add("hidden"); onAction(); };
+  t.appendChild(b);
+  t.classList.remove("hidden");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+function applyFontSize() {
+  document.body.dataset.fontsize = state.settings.fontSize || "normal";
 }
 
 function md(text) {
@@ -158,9 +175,17 @@ function renderSidebar() {
     del.title = "حذف";
     del.onclick = (e) => {
       e.stopPropagation();
+      const idx = state.chats.indexOf(c);
+      const wasActive = state.activeId === c.id;
       state.chats = state.chats.filter((x) => x.id !== c.id);
-      if (state.activeId === c.id) state.activeId = null;
+      if (wasActive) state.activeId = null;
       saveChats(); renderSidebar(); renderChat();
+      toastAction("انحذفت المحادثة 🗑", "تراجع", () => {
+        state.chats.splice(Math.min(idx, state.chats.length), 0, c);
+        if (wasActive) state.activeId = c.id;
+        saveChats(); renderSidebar(); renderChat();
+        toast("رجعت المحادثة ✅");
+      });
     };
     div.append(title, del);
     div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
@@ -679,6 +704,9 @@ function pushAssistant(content, extra = {}) {
   chat.messages.push(m);
   chat.updated = Date.now();
   saveChats(); renderSidebar(); renderChat();
+  if (state.settings.autoRead && content && content.length > 60 && !content.startsWith("🎬") && !content.startsWith("⚠️")) {
+    try { speakText(content); } catch {}
+  }
   return m;
 }
 
@@ -1360,13 +1388,17 @@ function init() {
     $("#providerSel").value = state.settings.provider;
     $("#geminiKey").value = state.settings.geminiKey;
     $("#geminiModel").value = state.settings.geminiModel;
+    $("#fontSizeSel").value = state.settings.fontSize || "normal";
+    $("#autoReadChk").checked = !!state.settings.autoRead;
     $("#settingsPanel").classList.remove("hidden");
   };
   $("#saveSettings").onclick = () => {
     state.settings.provider = $("#providerSel").value;
     state.settings.geminiKey = $("#geminiKey").value.trim();
     state.settings.geminiModel = $("#geminiModel").value.trim() || "gemini-2.5-flash";
-    saveSettings(); updateModeChip();
+    state.settings.fontSize = $("#fontSizeSel").value;
+    state.settings.autoRead = $("#autoReadChk").checked;
+    saveSettings(); updateModeChip(); applyFontSize();
     $("#settingsPanel").classList.add("hidden");
     toast("انحفظت الإعدادات ✅");
   };
@@ -1381,6 +1413,7 @@ function init() {
   renderChat();
   updateModeChip();
   applyTheme();
+  applyFontSize();
   checkReminders();
   setInterval(checkReminders, 15000);
 }
