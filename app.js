@@ -337,6 +337,19 @@ function messageEl(m) {
       pushAssistant("", { images: [v] });
     };
   });
+  if (m.reactions && m.reactions.length) {
+    const rr = document.createElement("div");
+    rr.className = "reactions";
+    rr.textContent = m.reactions.join(" ");
+    bub.appendChild(rr);
+  }
+  bub.title = "دبل كلك: ❤️";
+  bub.ondblclick = () => {
+    m.reactions = m.reactions || [];
+    const i = m.reactions.indexOf("❤️");
+    if (i === -1) m.reactions.push("❤️"); else m.reactions.splice(i, 1);
+    saveChats(); renderChat();
+  };
   if (state.settings.showTs && m.ts) {
     const tsEl = document.createElement("div");
     tsEl.className = "msg-ts";
@@ -860,6 +873,9 @@ async function send(text) {
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
     return;
   }
+  if (text === "/dice") { pushUser(text); pushAssistant(`🎲 طلع معك: **${1 + Math.floor(Math.random() * 6)}**`); return; }
+  if (text === "/coin" || text === "/coinflip") { pushUser(text); pushAssistant(`🪙 ${Math.random() < 0.5 ? "**صورة**" : "**كتابة**"}`); return; }
+  if (text === "/quote") { pushUser(text); pushAssistant("💬 " + QUOTES[Math.floor(Math.random() * QUOTES.length)]); return; }
   if (text.startsWith("/poll")) {
     const parts = text.slice(5).split("|").map((s) => s.trim()).filter(Boolean);
     if (parts.length < 3) { toast("اكتب: /poll السؤال | خيار1 | خيار2"); return; }
@@ -1512,6 +1528,19 @@ function importBackup(file) {
 }
 
 /* ---------------- notes ---------------- */
+const QUOTES = [
+  "النجاح مو نهازية، هو عادة يومية صغيرة بتكبر 🌱",
+  "اللي بيجرّب ما بيفشل، بس اللي ما بيجرّب ما بيوصل 💪",
+  "خفف حملك: خطوة اليوم أهم من خطة السنة كلها 👣",
+  "العقل مثل المظلة: ما بينفع إلا مفتوح ☂️",
+  "ما في متأخر بالتعلم، في بس لم يبدأ بعد 📚",
+  "القهوة بتخلص، بس الإنجاز بيفضل ☕",
+  "لا تقارن بدايتك بمنتصف حدا تاني 🚀",
+  "أحسن وقت تبدأ فيه كان مبارح. تاني أحسن وقت: هلأ ⏰",
+  "التركيز مو أنك تحكي نعم لكل شي، أنك تحكي لا لأغلبه 🎯",
+  "ريح لما تعب، بس لا توقف 🌊"
+];
+
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
@@ -1521,6 +1550,9 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/clear\` — مسح رسايل المحادثة الحالية
 - \`/summary\` — تلخيص المحادثة الحالية 🗒️
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊
+- \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
+
+ودبل كلك على أي رسالة لتحط ❤️ عليها!
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -1580,6 +1612,22 @@ function renderReminders() {
     li.append(span, del);
     ul.appendChild(li);
   }
+}
+
+function renderStats() {
+  const el = $("#statsBody");
+  if (!el) return;
+  const rows = [
+    ["💬", "محادثة", state.chats.length],
+    ["✉️", "رسالة", state.chats.reduce((a, c) => a + c.messages.filter((m) => !m.hidden).length, 0)],
+    ["🎨", "صورة مولّدة", state.chats.reduce((a, c) => a + c.messages.reduce((x, m) => x + ((m.images && m.images.length) || 0), 0), 0)],
+    ["🎬", "فيديو", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.videoShots).length, 0)],
+    ["📌", "رسالة مثبّتة", state.chats.reduce((a, c) => a + ((c.pinned && c.pinned.length) || 0), 0)],
+    ["⭐", "محادثة مثبّتة", state.chats.filter((c) => c.starred).length],
+    ["🧠", "معلومة بالذاكرة", state.memory.length],
+    ["📝", "ملاحظة", state.notes.length],
+  ];
+  el.innerHTML = rows.map(([i, l, n]) => `<div class="stat"><b>${n}</b><span>${i} ${l}</span></div>`).join("");
 }
 
 /* ---------------- panels ---------------- */
@@ -1683,6 +1731,7 @@ function init() {
 
   $("#memoryBtn").onclick = () => { renderMemory(); $("#memoryPanel").classList.remove("hidden"); };
   $("#remindersBtn").onclick = () => { renderReminders(); $("#remindersPanel").classList.remove("hidden"); };
+  $("#statsBtn").onclick = () => { renderStats(); $("#statsPanel").classList.remove("hidden"); };
   $("#remAddBtn").onclick = () => {
     const mins = parseInt($("#remMin").value, 10);
     const txt = $("#remText").value.trim();
