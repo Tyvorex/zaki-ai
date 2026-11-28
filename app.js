@@ -53,7 +53,7 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
 {"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
 {"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short video from 3-4 english cinematic scene descriptions of the same subject.
-{"type":"tool","tool":"music","input":"mood bpm(optional)"} — compose a short instrumental music track offline (no internet needed). moods: happy, sad, chill, epic, lofi. bpm optional 60-160.
+{"type":"tool","tool":"music","input":"mood bpm(optional)"} — compose a short instrumental music track offline (no internet needed). moods: happy, sad, chill, epic, lofi, sharqi (oriental oud). bpm optional 60-160.
 {"type":"tool","tool":"note","input":"the note text"} — save a visible note in the user's notes list (tasks, links, things to check later); use remember for durable facts about the user instead.
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
@@ -1034,14 +1034,19 @@ function attachVideoTo(bub, blob) {
 
 
 /* ---------------- music generation (client-side, Web Audio — fully offline) ---------------- */
-const MUSIC_MOODS = {
-  happy: { scale: [0,2,4,5,7,9,11], root: 60, bpm: [112,132], prog: [0,4,5,3], wave: "triangle", drumGain: 1, bright: 5200, arp: 0.85, name: "فرحان" },
-  sad: { scale: [0,2,3,5,7,8,10], root: 57, bpm: [64,82], prog: [0,5,3,4], wave: "sine", drumGain: 0.45, bright: 2200, arp: 0.5, name: "حزين" },
-  chill: { scale: [0,2,3,5,7,9,10], root: 57, bpm: [74,90], prog: [0,3,4,4], wave: "triangle", drumGain: 0.6, bright: 3000, arp: 0.65, name: "هادي" },
-  epic: { scale: [0,2,3,5,7,8,11], root: 55, bpm: [118,140], prog: [0,5,3,6], wave: "sawtooth", drumGain: 1.25, bright: 6000, arp: 0.9, name: "حماسي" },
-  lofi: { scale: [0,2,3,5,7,9,10], root: 60, bpm: [68,84], prog: [0,3,5,4], wave: "sine", drumGain: 0.55, bright: 1700, arp: 0.6, name: "لوفاي" }
+const MUSIC_SCALES = {
+  major: [0,2,4,5,7,9,11], minor: [0,2,3,5,7,8,10],
+  dorian: [0,2,3,5,7,9,10], hminor: [0,2,3,5,7,8,11], hijaz: [0,1,4,5,7,8,10]
 };
-const MUSIC_ALIASES = { happy: "happy", فرحان: "happy", سعيد: "happy", مبسوط: "happy", sad: "sad", حزين: "sad", زعلان: "sad", chill: "chill", هادي: "chill", هادئ: "chill", رايق: "chill", epic: "epic", حماسي: "epic", ملحمي: "epic", حماس: "epic", lofi: "lofi", "lo-fi": "lofi", لوفاي: "lofi" };
+const MUSIC_MOODS = {
+  happy: { scale: "major", root: 60, bpm: [108,128], prog: [0,4,5,3], lead: "piano", drum: "kit", drumGain: 1, bright: 6200, name: "فرحان" },
+  sad: { scale: "minor", root: 57, bpm: [62,80], prog: [0,5,3,4], lead: "piano", drum: "soft", drumGain: 0.4, bright: 2800, name: "حزين" },
+  chill: { scale: "dorian", root: 57, bpm: [72,88], prog: [0,3,4,4], lead: "rhodes", drum: "soft", drumGain: 0.6, bright: 3200, name: "هادي" },
+  epic: { scale: "hminor", root: 55, bpm: [118,138], prog: [0,5,3,6], lead: "saw", drum: "kit", drumGain: 1.2, bright: 6800, name: "حماسي" },
+  lofi: { scale: "dorian", root: 60, bpm: [66,82], prog: [0,3,5,4], lead: "rhodes", drum: "soft", drumGain: 0.55, bright: 1800, swing: true, vinyl: true, name: "لوفاي" },
+  sharqi: { scale: "hijaz", root: 57, bpm: [92,112], prog: [0,0,3,4], lead: "oud", drum: "darbuka", drumGain: 0.9, bright: 4600, name: "شرقي" }
+};
+const MUSIC_ALIASES = { happy: "happy", فرحان: "happy", سعيد: "happy", مبسوط: "happy", sad: "sad", حزين: "sad", زعلان: "sad", chill: "chill", هادي: "chill", هادئ: "chill", رايق: "chill", epic: "epic", حماسي: "epic", ملحمي: "epic", حماس: "epic", lofi: "lofi", "lo-fi": "lofi", لوفاي: "lofi", sharqi: "sharqi", شرقي: "sharqi", عربي: "sharqi", عود: "sharqi" };
 const MEDIA_BLOBS = new WeakMap();
 
 function mulberry32(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -1073,32 +1078,56 @@ function encodeWav(buffers, sampleRate) {
   return new Blob([buf], { type: "audio/wav" });
 }
 
+/* Karplus-Strong plucked string (oud/guitar-ish), pre-rendered per pitch */
+const KS_CACHE = new Map();
+function pluckBuffer(ctx, freq, dur) {
+  const key = Math.round(freq) + ":" + dur.toFixed(2);
+  let buf = KS_CACHE.get(key);
+  if (buf) return buf;
+  const SR = ctx.sampleRate, N = Math.floor(SR * dur), P = Math.round(SR / freq);
+  const out = new Float32Array(N);
+  const ring = new Float32Array(P + 1);
+  for (let i = 0; i <= P; i++) ring[i] = Math.random() * 2 - 1;
+  for (let n = 0; n < N; n++) {
+    const i = n % (P + 1), j = (n + 1) % (P + 1);
+    const v = 0.996 * 0.5 * (ring[i] + ring[j]);
+    ring[i] = v; out[n] = v;
+  }
+  buf = ctx.createBuffer(1, N, SR);
+  buf.copyToChannel(out, 0);
+  if (KS_CACHE.size > 90) KS_CACHE.clear();
+  KS_CACHE.set(key, buf);
+  return buf;
+}
+
 async function generateMusic(spec, onStatus) {
   if (!(window.OfflineAudioContext || window.webkitOfflineAudioContext)) throw new Error("no-offline-audio");
   const M = MUSIC_MOODS[spec.mood] || MUSIC_MOODS.happy;
+  const SC = MUSIC_SCALES[M.scale];
   const rnd = mulberry32(spec.seed >>> 0);
   const bpm = spec.bpm || Math.round(M.bpm[0] + rnd() * (M.bpm[1] - M.bpm[0]));
   const beat = 60 / bpm, bar = beat * 4, bars = 16;
-  const SR = 44100, dur = bars * bar + 2.5;
+  const SR = 44100, dur = bars * bar + 3;
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(dur * SR), SR);
-  const master = ctx.createGain(); master.gain.value = 0.9;
+  const master = ctx.createGain(); master.gain.value = 0.85;
   const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = M.bright;
   master.connect(lp); lp.connect(ctx.destination);
   const dly = ctx.createDelay(1); dly.delayTime.value = Math.min(0.9, beat * 0.75);
-  const fb = ctx.createGain(); fb.gain.value = 0.32;
-  const wet = ctx.createGain(); wet.gain.value = 0.3;
+  const fb = ctx.createGain(); fb.gain.value = 0.3;
+  const wet = ctx.createGain(); wet.gain.value = 0.24;
   dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(master);
   const noiseBuf = ctx.createBuffer(1, SR, SR);
   const nd = noiseBuf.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const deg = (d, oct) => M.root + SC[((d % 7) + 7) % 7] + 12 * ((oct || 0) + Math.floor(d / 7));
   const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + d); };
-  const tone = (t, freq, durN, peak, type, dest, glideTo) => {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
-    if (glideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), t + durN * 0.9);
-    env(g, t, 0.005, peak, durN);
-    o.connect(g); g.connect(dest || master);
-    o.start(t); o.stop(t + durN + 0.05);
+
+  /* --- instrument voices --- */
+  const playBuf = (t, buf, vel, dest) => {
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = vel;
+    s.connect(g); g.connect(dest || master);
+    s.start(t);
   };
   const noise = (t, durN, peak, hp, dest) => {
     const s = ctx.createBufferSource(); s.buffer = noiseBuf;
@@ -1107,47 +1136,149 @@ async function generateMusic(spec, onStatus) {
     s.connect(f); f.connect(g); g.connect(dest || master);
     s.start(t); s.stop(t + durN + 0.05);
   };
+  const kick = (t, v) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    env(g, t, 0.004, v, 0.26);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3);
+  };
+  const piano = (t, midi, vel, durN) => {
+    const f = midiHz(midi);
+    [[1, 1], [2, 0.38], [3, 0.14]].forEach(([h, a]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * h;
+      env(g, t, 0.004, vel * a * 0.5, Math.max(0.6, durN * 1.4));
+      o.connect(g); g.connect(master); g.connect(dly);
+      o.start(t); o.stop(t + Math.max(0.7, durN * 1.5));
+    });
+  };
+  const rhodes = (t, midi, vel, durN) => {
+    const f = midiHz(midi);
+    [[1, 1], [2, 0.3]].forEach(([h, a]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * h;
+      lfo.frequency.value = 4.8; lg.gain.value = vel * a * 0.12;
+      lfo.connect(lg); lg.connect(g.gain);
+      env(g, t, 0.01, vel * a * 0.45, Math.max(0.8, durN * 1.2));
+      o.connect(g); g.connect(master); g.connect(dly);
+      o.start(t); o.stop(t + Math.max(0.9, durN * 1.3));
+      lfo.start(t); lfo.stop(t + Math.max(0.9, durN * 1.3));
+    });
+  };
+  const sawLead = (t, midi, vel, durN) => {
+    const f = midiHz(midi);
+    const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    o.type = "sawtooth"; o.frequency.value = f;
+    lfo.frequency.value = 5.5; lg.gain.value = f * 0.008;
+    lfo.connect(lg); lg.connect(o.frequency);
+    fl.type = "lowpass"; fl.frequency.value = 2400;
+    env(g, t, 0.02, vel * 0.3, Math.max(0.4, durN));
+    o.connect(fl); fl.connect(g); g.connect(master); g.connect(dly);
+    o.start(t); o.stop(t + Math.max(0.5, durN)); lfo.start(t); lfo.stop(t + Math.max(0.5, durN));
+  };
+  const oud = (t, midi, vel) => {
+    const f = midiHz(midi);
+    playBuf(t, pluckBuffer(ctx, f, 1.4), vel * 0.9, master);
+    playBuf(t, pluckBuffer(ctx, f, 1.4), vel * 0.35, dly);
+  };
+  const leadPlay = (t, midi, vel, durN) => {
+    if (M.lead === "piano") piano(t, midi, vel, durN);
+    else if (M.lead === "rhodes") rhodes(t, midi, vel, durN);
+    else if (M.lead === "saw") sawLead(t, midi, vel, durN);
+    else oud(t, midi, vel);
+  };
+
+  /* --- drums --- */
   onStatus && onStatus("عم ركّب الإيقاع…");
-  const dg = 0.5 * M.drumGain;
+  const dg = M.drumGain;
+  const swing = M.swing ? beat * 0.09 : 0;
   for (let b = 0; b < bars * 4; b++) {
-    const t = b * beat;
-    const pos = b % 4;
-    if (pos === 0 || pos === 2 || (M.drumGain > 1 && rnd() < 0.4)) tone(t, 120, 0.28, 0.9 * dg + 0.2, "sine", master, 40);
-    if (pos === 1 || pos === 3) { noise(t, 0.16, 0.5 * dg, 1500); tone(t, 190, 0.12, 0.3 * dg, "triangle"); }
-    const swing = M.name === "لوفاي" ? beat * 0.08 : 0;
-    noise(t, 0.05, 0.16 * dg, 6000); noise(t + beat / 2 + swing, 0.05, 0.12 * dg, 6000);
+    const t = b * beat, pos = b % 4, chorus = b >= 8 * 4 && b < 12 * 4;
+    const kv = (chorus ? 1.12 : 0.9) * dg;
+    if (M.drum === "darbuka") {
+      if (pos === 0) kick(t, 0.75 * kv);
+      noise(t + beat * 0.5 + swing, 0.045, 0.2 * dg, 5200);
+      noise(t + beat * 1.5 + swing, 0.045, 0.16 * dg, 5200);
+      if (pos === 2) kick(t + beat * 2, 0.55 * kv);
+      noise(t + beat * 3 + swing, 0.045, 0.2 * dg, 5200);
+    } else {
+      if (pos === 0 || pos === 2) kick(t, 0.85 * kv);
+      if (M.drumGain > 1 && pos === 3 && rnd() < 0.35) kick(t + beat * 0.5, 0.5 * kv);
+      if (pos === 1 || pos === 3) { noise(t, 0.15, 0.42 * dg, 1500); }
+      noise(t, 0.05, 0.15 * dg, 6200); noise(t + beat * 0.5 + swing, 0.05, 0.11 * dg, 6200);
+      if (M.drum === "soft") noise(t + beat * 0.75 + swing, 0.03, 0.05 * dg, 7000);
+    }
   }
-  onStatus && onStatus("عم لحّن اللحن…");
-  const deg = (d, oct) => M.root + M.scale[((d % 7) + 7) % 7] + 12 * (oct || 0) + 12 * Math.floor(d / 7);
+  if (M.vinyl) {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 3200; f.Q.value = 0.4;
+    const g = ctx.createGain(); g.gain.value = 0.014;
+    s.connect(f); f.connect(g); g.connect(master);
+    s.start(0); s.stop(dur);
+  }
+
+  /* --- harmony: pads + bass --- */
+  onStatus && onStatus("عم بنّسق الآلات…");
+  const padTones = [0, 2, 4];
   for (let b = 0; b < bars; b += 2) {
     const ch = M.prog[(b / 2) % M.prog.length];
     const t = b * bar;
-    const tones = [0, 2, 4].concat(M.name === "هادي" || M.name === "لوفاي" ? [6] : []);
-    for (const k of tones) for (const det of [-4, 4]) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = M.name === "حماسي" ? "sawtooth" : "triangle";
+    for (const k of padTones) for (const det of [-5, 5]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
+      o.type = M.lead === "saw" || M.drumGain > 1 ? "sawtooth" : "triangle";
       o.frequency.value = midiHz(deg(ch + k, 0)); o.detune.value = det;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.4);
-      g.gain.setValueAtTime(0.05, t + bar * 2 - 0.5); g.gain.linearRampToValueAtTime(0, t + bar * 2);
-      o.connect(g); g.connect(master); o.start(t); o.stop(t + bar * 2);
+      fl.type = "lowpass"; fl.frequency.value = M.lead === "saw" ? 1600 : 1200;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.045, t + bar * 0.7);
+      g.gain.setValueAtTime(0.045, t + bar * 2 - 0.4); g.gain.linearRampToValueAtTime(0, t + bar * 2);
+      o.connect(fl); fl.connect(g); g.connect(master);
+      o.start(t); o.stop(t + bar * 2);
     }
     for (let e = 0; e < 8; e++) {
       const tb = t + e * beat / 2;
-      if (e % 2 === 0 || rnd() < 0.5) tone(tb, midiHz(deg(ch, -1)), 0.22, 0.32, "triangle");
+      if (e % 2 === 0 || rnd() < 0.4) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "triangle"; o.frequency.value = midiHz(deg(ch, -1));
+        env(g, tb, 0.008, 0.26, 0.24);
+        o.connect(g); g.connect(master); o.start(tb); o.stop(tb + 0.3);
+      }
     }
   }
-  let mel = 4;
-  for (let b = 0; b < bars; b++) {
-    const ch = M.prog[Math.floor(b / 2) % M.prog.length];
-    for (let e = 0; e < 8; e++) {
-      if (rnd() > M.arp) continue;
-      mel += Math.floor(rnd() * 5) - 2;
-      if (mel < 0) mel = 0; if (mel > 9) mel = 9;
-      const t = b * bar + e * beat / 2;
-      tone(t, midiHz(deg(ch + mel, 1)), 0.3, 0.2, M.wave, master);
-      tone(t, midiHz(deg(ch + mel, 1)), 0.3, 0.2, M.wave, dly);
+
+  /* --- melody: phrase-based with motif + variation (A A' B A) --- */
+  onStatus && onStatus("عم لحّن اللحن…");
+  const RHYTHMS = [
+    [[0, 1], [1, 0.5], [1.5, 0.5], [2, 1], [3, 1], [4, 1], [5, 0.5], [5.5, 0.5], [6, 1.5]],
+    [[0, 0.5], [0.5, 0.5], [1, 1], [2, 0.5], [2.5, 0.5], [3, 1], [4, 1], [6, 1], [7, 0.5]],
+    [[0, 1.5], [1.5, 0.5], [2, 1], [3, 0.5], [3.5, 0.5], [4, 1], [5, 1], [6, 0.5], [6.5, 0.5], [7, 0.5]]
+  ];
+  const mkMotif = () => {
+    const pat = RHYTHMS[Math.floor(rnd() * RHYTHMS.length)];
+    let d = 0;
+    return pat.map(([bt, ln], i) => {
+      if (i > 0) d += Math.floor(rnd() * 5) - 2;
+      if (d < -2) d = -2; if (d > 8) d = 8;
+      return { bt, ln, d };
+    });
+  };
+  const playPhrase = (motif, startBar, chA, chB, oct, velMul) => {
+    for (const n of motif) {
+      const barIdx = startBar + Math.floor(n.bt / 4);
+      const ch = (barIdx - startBar) < 1 ? chA : chB;
+      let d = n.d;
+      if (n.bt % 4 === 0) d = ch; // land on chord root on downbeats
+      const t = (startBar * bar) + n.bt * beat + (rnd() - 0.5) * 0.016;
+      leadPlay(t, deg(d, oct), 0.3 * velMul * (0.85 + rnd() * 0.3), n.ln * beat);
     }
+  };
+  const motifA = mkMotif(), motifB = mkMotif();
+  const plan = [[motifA, 0, 0.9], [motifA, 2, 0.95], [motifA, 4, 1], [motifA, 6, 1], [motifB, 8, 1.12], [motifB, 10, 1.08], [motifA, 12, 1], [motifA, 14, 0.92]];
+  for (const [motif, sb, vel] of plan) {
+    const ch = M.prog[(sb / 2) % M.prog.length];
+    playPhrase(motif, sb, ch, ch, motif === motifB ? 1 : 1, vel);
   }
+
   onStatus && onStatus("عم صدّر الملف…");
   const rendered = await ctx.startRendering();
   return { blob: encodeWav([rendered.getChannelData(0), rendered.getChannelData(1)], SR), bpm, moodName: M.name };
@@ -2079,7 +2210,7 @@ const QUOTES = [
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
-- /music فرحان — تلحين مقطوعة موسيقية 🎵 (فرحان، حزين، هادي، حماسي، لوفاي — ومع رقم بتحدد السرعة BPM)
+- /music فرحان — تلحين مقطوعة موسيقية 🎵 (فرحان، حزين، هادي، حماسي، لوفاي، شرقي — ومع رقم بتحدد السرعة BPM)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
