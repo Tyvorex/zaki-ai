@@ -200,3 +200,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .pinned-bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--bg);border-bottom:1px solid var(--border)}
 .pin-chip{font-size:12px;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:4px 10px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin-chip .pin-un{margin-inline-start:6px;color:var(--muted);cursor:pointer}
+
+/* rename input */
+.rename-input{flex:1;font-size:14px;padding:2px 6px;border-radius:6px;border:1px solid var(--accent);background:var(--bg);color:var(--text);min-width:0}
