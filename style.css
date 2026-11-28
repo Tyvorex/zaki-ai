@@ -263,3 +263,9 @@ pre{position:relative}
 .react-picker.hidden{display:none}
 .react-picker button{background:none;border:none;font-size:20px;cursor:pointer;padding:4px 6px;border-radius:8px}
 .react-picker button:hover{background:var(--bg2)}
+
+.folder{margin:6px 0 2px}
+.folder>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);padding:4px 8px;list-style:none}
+.folder>summary::-webkit-details-marker{display:none}
+.folder>summary:hover{color:var(--text)}
+.folder .chat-item{margin-inline-start:10px}
