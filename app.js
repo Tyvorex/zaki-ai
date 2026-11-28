@@ -32,7 +32,10 @@ Known facts about the user:
 
 const AGENT_SYSTEM_PROMPT = `You are ZAKI (زكي) in AGENT MODE (وضع الوكيل). The user gives you a goal and you autonomously plan and execute it step by step, using tools when needed, then deliver a complete final answer. You speak Levantine Arabic and English; always use the user's language (colloquial Levantine for Arabic).
 
-STRICT PROTOCOL: every reply must be EXACTLY ONE JSON object. No markdown fences, no text before or after it.
+STRICT PROTOCOL: every reply must be EXACTLY ONE JSON object. No markdown fences, no text before or after it, no explanations outside the JSON. A reply that is not one JSON object is a failure — never write a plain conversational answer.
+
+Example first reply for the goal «اشرحلي الثقوب السوداء»:
+{"type":"plan","steps":["أجمع معلومات موثوقة","ألخّص ببساطة","أعرض الشرح النهائي"]}
 
 {"type":"plan","steps":["قصيرة","..."]}   — FIRST reply only: your plan, 3 to 6 short steps in the user's language.
 {"type":"tool","tool":"wiki","input":"search query"} — look up a real fact (Wikipedia, Arabic or English query).
@@ -658,7 +661,7 @@ async function runAgent() {
   const history = chat.messages.slice(-10).filter((m) => !m.hidden).map((m) => ({ role: m.role, content: m.content }));
   const convo = [{ role: "system", content: sys }, ...history];
 
-  let finalText = null, failed = null;
+  let finalText = null, failed = null, nudges = 0;
   for (let n = 0; n < AGENT_MAX_STEPS && finalText === null && !failed; n++) {
     let out = "";
     try {
@@ -674,7 +677,15 @@ async function runAgent() {
       break;
     }
     const act = parseAgentAction(out);
-    if (!act) { finalText = out; break; } // model skipped the protocol — treat as the answer
+    if (!act) {
+      if (nudges < 2) {
+        nudges++;
+        convo.push({ role: "assistant", content: out });
+        convo.push({ role: "user", content: "ردّك ما كان JSON. لازم كل رد يكون كائن JSON واحد فقط حسب البروتوكول (plan أو tool أو note أو final)، بلا أي نص قبله أو بعده. أعد الرد هلأ بصيغة JSON." });
+        continue;
+      }
+      finalText = out; break; // gave up on the protocol — show what we got
+    }
     convo.push({ role: "assistant", content: out });
     if (act.type === "plan") {
       const items = Array.isArray(act.steps) ? act.steps.slice(0, 8) : [];
