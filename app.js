@@ -7,10 +7,10 @@
 
 const $ = (s) => document.querySelector(s);
 
-const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders" };
+const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders", notes: "zaki_notes" };
 const POLLINATIONS_URL = "https://text.pollinations.ai/";
 const IMAGE_URL = (prompt, seed) =>
-  `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=768&nologo=true&seed=${seed}`;
+  `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=960&nologo=true&enhance=true&seed=${seed}`;
 
 const SYSTEM_PROMPT = `You are ZAKI (زكي), a sharp, witty and genuinely helpful AI assistant. You speak fluent Levantine Arabic and English. Always reply in the language the user writes in; when they write Arabic, use warm colloquial Levantine (شامي) unless they ask for formal Arabic.
 
@@ -49,7 +49,8 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"run","input":"javascript code"} — run JavaScript code and get its console output/result. Use it to test code, compute, or demo.
 {"type":"tool","tool":"currency","input":"amount FROM TO"} — convert money, e.g. "100 USD CAD".
 {"type":"tool","tool":"translate","input":"target-lang | text"} — translate text, e.g. "en | شو أخبارك".
-{"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short MP4 video from 3-4 english cinematic scene descriptions of the same subject.
+{"type":"tool","tool":"video","input":"shot1 || shot2 || shot3 || shot4"} — create a short video from 3-4 english cinematic scene descriptions of the same subject.
+{"type":"tool","tool":"note","input":"the note text"} — save a visible note in the user's notes list (tasks, links, things to check later); use remember for durable facts about the user instead.
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
 
@@ -73,6 +74,7 @@ const state = {
   chatQuery: "",
   memory: [],
   reminders: [],
+  notes: [],
   sending: false,
   abort: null,
 };
@@ -83,6 +85,7 @@ function load() {
   try { Object.assign(state.settings, JSON.parse(localStorage.getItem(LS.settings)) || {}); } catch {}
   try { state.memory = JSON.parse(localStorage.getItem(LS.memory)) || []; } catch { state.memory = []; }
   try { state.reminders = JSON.parse(localStorage.getItem(LS.reminders)) || []; } catch { state.reminders = []; }
+  try { state.notes = JSON.parse(localStorage.getItem(LS.notes)) || []; } catch { state.notes = []; }
   state.activeId = localStorage.getItem(LS.active) || null;
   if (state.activeId && !state.chats.some((c) => c.id === state.activeId)) state.activeId = null;
 }
@@ -93,6 +96,7 @@ function saveChats() {
 function saveSettings() { localStorage.setItem(LS.settings, JSON.stringify(state.settings)); }
 function saveMemory() { localStorage.setItem(LS.memory, JSON.stringify(state.memory)); }
 function saveReminders() { localStorage.setItem(LS.reminders, JSON.stringify(state.reminders)); }
+function saveNotes() { localStorage.setItem(LS.notes, JSON.stringify(state.notes)); }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const activeChat = () => state.chats.find((c) => c.id === state.activeId) || null;
@@ -146,6 +150,7 @@ function renderSidebar() {
     list.appendChild(div);
   }
   $("#memCount").textContent = state.memory.length;
+  const nc = $("#notesCount"); if (nc) nc.textContent = state.notes.length;
 }
 
 function applyTheme() {
@@ -557,6 +562,16 @@ async function send(text) {
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
   if (text === "/export") { exportChat(); return; }
+  if (text.startsWith("/note")) {
+    const note = text.slice(5).trim();
+    if (!note) { renderNotes(); $("#notesPanel").classList.remove("hidden"); return; }
+    saveNote(note);
+    pushUser(`ملاحظة: ${note}`);
+    pushAssistant(`حفظتها 📝 — تلاقيها بقائمة 📝 الملاحظات تحت.`);
+    return;
+  }
+  if (text === "/notes") { renderNotes(); $("#notesPanel").classList.remove("hidden"); return; }
+  if (text === "/help" || text === "/مساعدة") { pushUser(text); pushAssistant(HELP_TEXT); return; }
 
   pushUser(text);
   if (state.settings.agentMode) { await runAgent(); return; }
@@ -830,6 +845,11 @@ async function execAgentTool(act, images) {
       }
       return { icon: "🧮", title: "حساب", detail: "تعبير غير صالح", feedback: "تعذّر الحساب، تأكد من التعبير." };
     }
+    case "note": {
+      if (!input) return { icon: "\u{1F4DD}", title: "ملاحظة", detail: "فاضية", feedback: "لم يُحدد نص الملاحظة." };
+      saveNote(input);
+      return { icon: "\u{1F4DD}", title: "حفظ ملاحظة", detail: input.slice(0, 140), feedback: "تم حفظ الملاحظة في قائمة ملاحظات المستخدم." };
+    }
     case "time": {
       const now = new Date();
       let s;
@@ -910,7 +930,7 @@ async function execAgentTool(act, images) {
       return { icon: "🌍", title: "ترجمة", detail: "فشلت", feedback: "تعذّرت الترجمة حالياً — ترجم من معرفتك إن أمكن." };
     }
     default:
-      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind, run, currency, translate — أو أرسل final." };
+      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind, run, currency, translate, video, note — أو أرسل final." };
   }
 }
 
@@ -1074,6 +1094,46 @@ function exportChat() {
   a.click();
 }
 
+/* ---------------- notes ---------------- */
+const HELP_TEXT = `**أوامر زكي الجاهزة:**
+- \`/imagine وصف\` — رسم صورة 🎨
+- \`/video وصف\` — توليد فيديو قصير 🎬
+- \`/note نص\` — حفظ ملاحظة 📝
+- \`/notes\` — فتح الملاحظات
+- \`/export\` — تنزيل المحادثة Markdown
+- \`/reset\` — مسح ذاكرة زكي
+- \`/help\` — هاي القائمة
+
+وبوضع 🤖 الوكيل بيستخدم أدوات لحاله: طقس، ويب، ويكيبيديا، ترجمة، عملات، تذكيرات، تشغيل كود، حاسبة، صور وفيديو.`;
+
+function saveNote(text) {
+  state.notes.unshift({ id: uid(), text, ts: Date.now() });
+  if (state.notes.length > 100) state.notes.length = 100;
+  saveNotes(); renderSidebar();
+}
+
+function renderNotes() {
+  const ul = $("#notesList");
+  if (!ul) return;
+  ul.innerHTML = "";
+  if (!state.notes.length) {
+    ul.innerHTML = `<li class="empty-mem">مافي ملاحظات بعد — اكتب /note وبعدها أي ملاحظة 📝</li>`;
+    return;
+  }
+  state.notes.forEach((n, i) => {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    let dstr = "";
+    try { dstr = new Date(n.ts).toLocaleDateString("ar", { day: "numeric", month: "short" }); } catch {}
+    span.textContent = dstr ? `${n.text} — ${dstr}` : n.text;
+    const del = document.createElement("button");
+    del.textContent = "🗑";
+    del.onclick = () => { state.notes.splice(i, 1); saveNotes(); renderNotes(); renderSidebar(); };
+    li.append(span, del);
+    ul.appendChild(li);
+  });
+}
+
 /* ---------------- panels ---------------- */
 function renderMemory() {
   const ul = $("#memoryList");
@@ -1169,6 +1229,8 @@ function init() {
   };
 
   $("#memoryBtn").onclick = () => { renderMemory(); $("#memoryPanel").classList.remove("hidden"); };
+  $("#notesBtn").onclick = () => { renderNotes(); $("#notesPanel").classList.remove("hidden"); };
+  $("#clearNotes").onclick = () => { state.notes = []; saveNotes(); renderNotes(); renderSidebar(); };
   $("#clearMemory").onclick = () => { state.memory = []; saveMemory(); renderMemory(); renderSidebar(); };
   $("#settingsBtn").onclick = () => {
     $("#providerSel").value = state.settings.provider;
