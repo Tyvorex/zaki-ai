@@ -616,6 +616,38 @@ window.addEventListener("appinstalled", () => {
   const b = $("#installBtn"); if (b) b.classList.add("hidden");
   toast("انزّل التطبيق 📲");
 });
+const timers = [];
+function startTimer(minutes, label) {
+  const t = { id: uid(), ends: Date.now() + minutes * 60000, label };
+  timers.push(t);
+  renderTimers();
+}
+function renderTimers() {
+  const bar = $("#timerBar");
+  if (!bar) return;
+  bar.innerHTML = "";
+  const now = Date.now();
+  for (const t of timers) {
+    const left = Math.max(0, t.ends - now);
+    const s = Math.ceil(left / 1000);
+    const chip = document.createElement("div");
+    chip.className = "timer-chip" + (left <= 0 ? " done" : "");
+    const mmss = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    chip.textContent = left > 0 ? `⏳ ${mmss}${t.label ? " · " + t.label : ""}` : `🔔 خلص الوقت!${t.label ? " " + t.label : ""}`;
+    bar.appendChild(chip);
+  }
+}
+setInterval(() => {
+  if (!timers.length) return;
+  renderTimers();
+  const doneNow = timers.filter((t) => !t.rang && t.ends <= Date.now());
+  if (doneNow.length) {
+    doneNow.forEach((t) => (t.rang = true));
+    try { beep(); } catch {}
+    setTimeout(() => { doneNow.forEach((t) => timers.splice(timers.indexOf(t), 1)); renderTimers(); }, 8000);
+  }
+}, 1000);
+
 function initInstallBtn() {
   const b = $("#installBtn");
   if (!b) return;
@@ -860,6 +892,9 @@ const NSFW_RE = /\b(nsfw|nude|nudes|naked|porn|hentai|xxx)\b|sex|عاري|عار
 async function verifiedImage(prompt, onWait) {
   if (NSFW_RE.test(prompt)) return { blocked: true };
   prompt = await toEnglishPrompt(prompt);
+  const STYLE_SUFFIX = { realistic: ", photorealistic, detailed, 85mm photo", cartoon: ", cartoon style, vibrant colors, clean lines", anime: ", anime style, detailed illustration", oil: ", oil painting, textured brush strokes, artistic", cyberpunk: ", cyberpunk style, neon lights, futuristic" };
+  const sfx = STYLE_SUFFIX[state.settings.imgStyle] || "";
+  if (sfx && !prompt.includes(sfx.trim())) prompt += sfx;
   for (let attempt = 0; attempt < 5; attempt++) {
     const seed = Math.floor(Math.random() * 1e6);
     const url = IMAGE_URL(prompt, seed);
@@ -1112,6 +1147,16 @@ async function send(text) {
   if (text === "/clear") {
     const chat0 = activeChat();
     if (chat0) { chat0.messages = []; chat0.pinned = []; chat0.updated = Date.now(); saveChats(); renderSidebar(); renderChat(); toast("انمسحت المحادثة 🧹"); }
+    return;
+  }
+  if (text.startsWith("/timer") || text.startsWith("/مؤقت") || text.startsWith("/مؤقّت")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    const mm = rest.match(/^([\d.]+)\s*(.*)$/s);
+    if (!mm) { pushUser(text); pushAssistant("استعملها هيك: /timer 5 شاي — الدقايق وبعدين اسم اختياري ⏳ (بيقبل كسور مثل 0.5 لنص دقيقة)"); return; }
+    const mins = Math.max(0.02, parseFloat(mm[1]));
+    startTimer(mins, mm[2].trim());
+    pushUser(text);
+    pushAssistant(`⏳ بلّش المؤقّت: **${mm[1]} دقيقة**${mm[2].trim() ? " — " + mm[2].trim() : ""}. شايف العدّاد فوق بيتحدّث كل ثانية.`);
     return;
   }
   if (text.startsWith("/remind") || text.startsWith("/ذكرني") || text.startsWith("/ذكّرني")) {
@@ -1712,6 +1757,10 @@ function speakText(text) {
   const u = new SpeechSynthesisUtterance(text.replace(/[#*`\[\]]/g, " ").slice(0, 800));
   u.lang = hasArabic(text) ? "ar-SA" : "en-US";
   u.rate = Number(state.settings.ttsRate) || 1;
+  if (state.settings.ttsVoice) {
+    const v = speechSynthesis.getVoices().find((x) => x.name === state.settings.ttsVoice);
+    if (v) { u.voice = v; u.lang = v.lang; }
+  }
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
@@ -2079,6 +2128,16 @@ function init() {
     $("#themeSel").value = state.settings.themeMode || (state.settings.theme === "light" ? "light" : "dark");
     $("#ttsRateSel").value = String(state.settings.ttsRate || "1");
     $("#imgSizeSel").value = state.settings.imgSize || "1280x960";
+    $("#imgStyleSel").value = state.settings.imgStyle || "";
+    const vsel = $("#ttsVoiceSel");
+    vsel.innerHTML = '<option value="">تلقائي</option>';
+    speechSynthesis.getVoices().forEach((v) => {
+      const o = document.createElement("option");
+      o.value = v.name;
+      o.textContent = `${v.name} (${v.lang})`;
+      vsel.appendChild(o);
+    });
+    vsel.value = state.settings.ttsVoice || "";
     $("#showTsChk").checked = !!state.settings.showTs;
     $("#remSoundChk").checked = state.settings.remSound !== false;
     $("#msgSoundChk").checked = state.settings.msgSound !== false;
@@ -2097,6 +2156,8 @@ function init() {
     state.settings.themeMode = $("#themeSel").value;
     state.settings.ttsRate = $("#ttsRateSel").value;
     state.settings.imgSize = $("#imgSizeSel").value;
+    state.settings.imgStyle = $("#imgStyleSel").value;
+    state.settings.ttsVoice = $("#ttsVoiceSel").value;
     applyTheme();
     saveSettings(); updateModeChip(); applyFontSize(); renderChat();
     $("#settingsPanel").classList.add("hidden");
