@@ -365,42 +365,65 @@ async function maybeExtractMemory(chat) {
   } catch { /* silent — memory is best-effort */ }
 }
 
-/* ---------------- video generation (client-side, ffmpeg.wasm) ---------------- */
-let ffmpegInst = null;
-async function loadFFmpeg(onStatus) {
-  if (ffmpegInst) return ffmpegInst;
-  onStatus && onStatus("عم جهّز محرك الفيديو (أول مرة بس، ~٢٥MB)…");
-  await new Promise((res, rej) => {
-    const s = document.createElement("script");
-    s.src = "https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js";
-    s.onload = res; s.onerror = rej;
-    document.head.appendChild(s);
+/* ---------------- video generation (client-side, MediaRecorder — no CDN needed) ---------------- */
+function loadImg(url) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error("image failed"));
+    img.src = url;
   });
-  ffmpegInst = FFmpeg.createFFmpeg({ log: false, corePath: "https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js" });
-  await ffmpegInst.load();
-  return ffmpegInst;
 }
 
 async function generateVideo(shots, onStatus) {
-  const ffmpeg = await loadFFmpeg(onStatus);
+  if (!window.MediaRecorder || !document.createElement("canvas").captureStream) throw new Error("no-mediarecorder");
   const prompts = shots.slice(0, 4);
   while (prompts.length < 4) prompts.push(prompts[prompts.length - 1]);
+  const imgs = [];
   for (let i = 0; i < 4; i++) {
     onStatus && onStatus(`عم رسّم اللقطات (${i + 1}/4)…`);
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompts[i] + ", cinematic, high detail")}?width=1024&height=576&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
-    const buf = await fetch(url).then((r) => { if (!r.ok) throw new Error("image failed"); return r.arrayBuffer(); });
-    ffmpeg.FS("writeFile", `img${i}.jpg`, new Uint8Array(buf));
+    imgs.push(await loadImg(url));
   }
   onStatus && onStatus("عم ركّب الفيديو…");
-  const args = [];
-  for (let i = 0; i < 4; i++) args.push("-loop", "1", "-t", "3", "-i", `img${i}.jpg`);
-  const zoom = (i) => `[${i}:v]zoompan=z='min(zoom+0.002,1.25)':d=75:s=1024x576:fps=25,setsar=1[v${i}]`;
-  args.push("-filter_complex", `${zoom(0)};${zoom(1)};${zoom(2)};${zoom(3)};[v0][v1][v2][v3]concat=n=4:v=1:a=0,format=yuv420p[v]`, "-map", "[v]", "-movflags", "+faststart", "out.mp4");
-  await ffmpeg.run(...args);
-  const data = ffmpeg.FS("readFile", "out.mp4");
-  for (let i = 0; i < 4; i++) { try { ffmpeg.FS("unlink", `img${i}.jpg`); } catch {} }
-  try { ffmpeg.FS("unlink", "out.mp4"); } catch {}
-  return new Blob([data.buffer], { type: "video/mp4" });
+  const W = 1024, H = 576, FPS = 30, SECONDS_PER_SHOT = 2.5;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const stream = canvas.captureStream(FPS);
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined);
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise((res) => { rec.onstop = res; });
+  rec.start(250);
+  const framesPerShot = Math.round(SECONDS_PER_SHOT * FPS);
+  const totalFrames = framesPerShot * 4;
+  const fadeFrames = Math.round(0.4 * FPS);
+  const drawShot = (img, local, dir) => {
+    const zoom = 1 + 0.18 * (dir > 0 ? local : 1 - local);
+    const dw = W * zoom, dh = H * zoom;
+    const dx = (W - dw) / 2 + dir * 30 * (local - 0.5);
+    const dy = (H - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  };
+  for (let f = 0; f < totalFrames; f++) {
+    const shot = Math.min(3, Math.floor(f / framesPerShot));
+    const local = (f - shot * framesPerShot) / framesPerShot;
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    drawShot(imgs[shot], local, shot % 2 === 0 ? 1 : -1);
+    const intoNext = f - (shot + 1) * framesPerShot + fadeFrames;
+    if (shot < 3 && intoNext > 0) {
+      ctx.globalAlpha = Math.min(1, intoNext / fadeFrames);
+      drawShot(imgs[shot + 1], 0, (shot + 1) % 2 === 0 ? 1 : -1);
+      ctx.globalAlpha = 1;
+    }
+    await new Promise((r) => setTimeout(r, 1000 / FPS));
+  }
+  rec.stop();
+  await stopped;
+  return new Blob(chunks, { type: mime || "video/webm" });
 }
 
 function attachVideoTo(bub, blob) {
@@ -410,9 +433,10 @@ function attachVideoTo(bub, blob) {
   v.style.cssText = "max-width:100%;border-radius:14px;margin:10px 0;border:1px solid var(--border)";
   v.src = url;
   const dl = document.createElement("a");
-  dl.href = url; dl.download = "zaki-video.mp4";
+  const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+  dl.href = url; dl.download = "zaki-video." + ext;
   dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
-  dl.textContent = "⬇ نزّل الفيديو (MP4)";
+  dl.textContent = "⬇ نزّل الفيديو (" + ext.toUpperCase() + ")";
   bub.append(v, document.createElement("br"), dl);
 }
 
