@@ -100,6 +100,7 @@
   <footer id="composer">
     <div id="quoteBar" class="quote-bar hidden"><span id="quoteBarTxt" dir="auto"></span><button id="quoteBarX" title="إلغاء الرد">✕</button></div>
     <div id="limitBar" class="limit-bar hidden">⏳ الوضع المجاني: استراحة <b id="limitSec">45</b> ثانية… بيبعت لحاله لما تخلص</div>
+    <div id="timerBar" class="timer-bar"></div>
     <div class="input-row">
       <button id="attachBtn" class="icon-btn" title="إرفاق ملف نصي">📎</button>
       <button id="micBtn" class="icon-btn" title="حكي صوتي">🎙️</button>
@@ -220,6 +221,21 @@
         <option value="1024x1024">مربع (1024×1024)</option>
         <option value="960x1280">طويل (960×1280)</option>
         <option value="1920x1080">عريض HD (1920×1080)</option>
+      </select>
+    </label>
+    <label class="fld">
+      <span>صوت قراءة الردود 🔊</span>
+      <select id="ttsVoiceSel"><option value="">تلقائي</option></select>
+    </label>
+    <label class="fld">
+      <span>ستايل الصور المولّدة 🎨</span>
+      <select id="imgStyleSel">
+        <option value="">بدون ستايل</option>
+        <option value="realistic">واقعي 📷</option>
+        <option value="cartoon">كرتون 🎪</option>
+        <option value="anime">أنمي ⛩️</option>
+        <option value="oil">لوحة زيتية 🖼️</option>
+        <option value="cyberpunk">سايبربانك 🌃</option>
       </select>
     </label>
     <label class="fld">
