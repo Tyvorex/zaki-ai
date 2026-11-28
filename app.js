@@ -525,6 +525,18 @@ function messageEl(m) {
       pushAssistant("", { images: [v] });
     };
   });
+  bub.querySelectorAll("[data-style]").forEach((btn) => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      const keep = state.settings.imgStyle;
+      state.settings.imgStyle = btn.dataset.style;
+      toast("🎨 عم رسّم نفس الوصف بستايل تاني…");
+      const v = await verifiedImage(btn.dataset.prompt, (w) => toast(`🎨 الحد المجاني للصور: بستنى ${w} ثانية وبعيد…`));
+      state.settings.imgStyle = keep;
+      if (v.blocked) { toast("⚠️ ما بقدر أرسم هيك محتوى"); return; }
+      pushAssistant("", { images: [v] });
+    };
+  });
   if (m.reactions && m.reactions.length) {
     const rr = document.createElement("div");
     rr.className = "reactions";
@@ -666,7 +678,7 @@ function regenerate(m) {
 function renderImages(m) {
   if (!m.images || !m.images.length) return "";
   return m.images.map((p) =>
-    `<div class="gen-wrap"><img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة"><div class="gen-acts"><button data-vary="${String(p.prompt).replace(/"/g, "&quot;")}">🔁 نسخة تانية</button><a href="${IMAGE_URL(p.prompt, p.seed)}" target="_blank" rel="noopener">🔍 بالحجم الكامل</a></div></div>`
+    `<div class="gen-wrap"><img class="gen" loading="lazy" src="${IMAGE_URL(p.prompt, p.seed)}" alt="صورة مولّدة"><div class="gen-acts"><button data-vary="${String(p.prompt).replace(/"/g, "&quot;")}">🔁 نسخة تانية</button><button data-style="anime" data-prompt="${String(p.prompt).replace(/"/g, "&quot;")}">🎭 أنمي</button><button data-style="realistic" data-prompt="${String(p.prompt).replace(/"/g, "&quot;")}">📷 واقعي</button><button data-style="oil" data-prompt="${String(p.prompt).replace(/"/g, "&quot;")}">🖼 زيتي</button><a href="${IMAGE_URL(p.prompt, p.seed)}" target="_blank" rel="noopener">🔍 بالحجم الكامل</a></div></div>`
   ).join("");
 }
 
@@ -1881,11 +1893,27 @@ function attachVoiceTo(bub, blob) {
   const a = document.createElement("audio");
   a.controls = true; a.src = url;
   a.style.cssText = "width:100%;margin:8px 0;display:block";
+  const speeds = document.createElement("span");
+  speeds.className = "voice-speeds";
+  [1, 1.5, 2].forEach((r) => {
+    const b = document.createElement("button");
+    b.className = "chip smart" + (r === 1 ? " on" : "");
+    b.style.cursor = "pointer";
+    b.textContent = r + "x";
+    b.title = "سرعة التشغيل " + r + "x";
+    b.onclick = () => {
+      a.playbackRate = r;
+      [...speeds.children].forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      toast("سرعة التشغيل: " + r + "x ⏩");
+    };
+    speeds.appendChild(b);
+  });
   const dl = document.createElement("a");
   dl.href = url; dl.download = "zaki-voice.webm";
   dl.className = "chip smart"; dl.style.display = "inline-block"; dl.style.cursor = "pointer";
   dl.textContent = "⬇ نزّل الرسالة";
-  bub.append(a, document.createElement("br"), dl);
+  bub.append(a, speeds, document.createElement("br"), dl);
 }
 
 /* ---------------- tools (image / wiki / weather / web) ---------------- */
@@ -2160,6 +2188,13 @@ async function send(text) {
     startTimer(mins, "📨 إرسال مجدول");
     setTimeout(() => { try { send(payload); } catch {} }, mins * 60000);
     pushAssistant("🕐 تمام — بعيد إرسال «" + (payload.length > 60 ? payload.slice(0, 60) + "…" : payload) + "» بعد **" + mm[1] + " دقيقة** (شايف العدّاد فوق — خلي الصفحة مفتوحة).");
+    return;
+  }
+  if (text === "/word" || text === "/كلمة") {
+    pushUser(text);
+    const doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 864e5);
+    const w = AR_WORDS[doy % AR_WORDS.length];
+    pushAssistant("📖 **كلمة اليوم: " + w[0] + "**\nالمعنى: " + w[1] + "\nمثال: " + w[2] + "\n\nارجع باجر لكلمة جديدة 🌱");
     return;
   }
   if (text === "/dice") { pushUser(text); pushAssistant(`🎲 طلع معك: **${1 + Math.floor(Math.random() * 6)}**`); return; }
@@ -2887,6 +2922,39 @@ const QUOTES = [
   "ريح لما تعب، بس لا توقف 🌊"
 ];
 
+const AR_WORDS = [
+  ["سَكِينة", "طمأنينة وهدوء بالنفس", "بعد المطر حلّت سكينة عالبيت"],
+  ["غَفْوة", "نومة خفيفة وقصيرة", "أخذ غفوة بعد الغدا بيرجعلك نشاطك"],
+  ["فَضْفَضة", "الحكي اللي بيريّح القلب", "جلست مع رفيقي وسولفنا فضفضة طويلة"],
+  ["تَوَدُّد", "تقارب بالمحبة من الطرفين", "الكلمة الطيبة باب للتودد"],
+  ["إباء", "رفض الذل والانكسار", "جبل إباء ما ينحط له سعر"],
+  ["رَبْتة", "لمسة حنان عالكتف أو الراس", "ربتة أم بتمحي تعب يوم كامل"],
+  ["شَغَف", "حب قوي لشي بيعيشك", "من لقى شغفه لقى نفسه"],
+  ["سَماحة", "سهولة وطيبة بالتعامل", "سماحة الوجه قبل سماحة الكلام"],
+  ["نَأْمة", "صوت خفيف مثل دبيب النمل", "ما حدا سمع لنأمة ليلها سر"],
+  ["جَلَد", "قوة تحمل الصعاب", "الجلد نص الصبر"],
+  ["هِمّة", "عزيمة عالية ما توقف", "الهمم مثل الجبال تتعب القافلة"],
+  ["دَلال", "لطف بالتعامل بقرب", "دلال البنت عأبوها أحلى شي"],
+  ["سَداد", "إصابة الصواب بالقول والفعل", "رأيك فيه سداد يا زكي"],
+  ["طُمَأْنِينة", "سكون القلب بعد خوف", "سمعت صوتها فرجعت لقلبي الطمأنينة"],
+  ["وَفاء", "الوقوف مع الناس بالمواقف", "الوفاء شيمة الكبار"],
+  ["غَبْطة", "فرحة هادية طويلة", "عاش بغبطة العمر مع أهله"],
+  ["سَلِيل", "الولد والذرية", "هو سليل بيت كرام"],
+  ["بَهْجة", "فرح ظاهر يضوي المحل", "بهجة العيد بالأطفال"],
+  ["حَنِين", "اشتياق لزمن أو حد غاب", "حنيني لبيت جدتي ما يخلص"],
+  ["أُنْس", "ألفة وقرب بعد غربة", "بالصحبة الطيبة أنس"],
+  ["رِفْق", "لطف وليين بالمعاملة", "الرفق ما ينقص من شي إلا زاده"],
+  ["سَدِيد", "قوي متين", "رأي سديد وقلب حديد"],
+  ["زَهْو", "فرح كبير بنجاح", "فرحت زهو لما شفت شهادته"],
+  ["عَزِيمة", "إصرار ما يلين", "عزيمة الشباب تبني المستحيل"],
+  ["مَوَدَّة", "محبة بين الناس", "بينهم مودة سنين"],
+  ["صَفاء", "نقاء القلب والجو", "صفاء النية أغلى كنز"],
+  ["بَرَكة", "خير يزيد ويدوم", "البركة بالوقت قبل المال"],
+  ["وَسَامة", "جمال الخَلق والخُلق", "وسامته بأخلاقه قبل شكله"],
+  ["نَدى", "قطرات مطر خفيف عالصبح", "شميت ريحة الندى من الشباك"],
+  ["إِبْداع", "خلق شي جديد وجميل", "إبداعه ما إله حد"],
+];
+
 const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/imagine وصف\` — رسم صورة 🎨
 - \`/video وصف\` — توليد فيديو قصير 🎬
@@ -2903,9 +2971,10 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
 - /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐
+- /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
+.وكل صورة مولّدة تحتها أزرار: نسخة تانية، وبستايل أنمي 🎭 واقعي 📷 زيتي 🖼. ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
