@@ -48,6 +48,7 @@
   <div class="side-foot">
     <button id="memoryBtn" class="ghost-btn">🧠 الذاكرة <span id="memCount" class="pill">0</span></button>
     <button id="notesBtn" class="ghost-btn">📝 الملاحظات <span id="notesCount" class="pill">0</span></button>
+    <button id="remindersBtn" class="ghost-btn">⏰ التذكيرات <span id="remCount" class="pill">0</span></button>
     <button id="settingsBtn" class="ghost-btn">⚙️ الإعدادات</button>
   </div>
 </aside>
@@ -64,11 +65,19 @@
     <div class="top-actions">
       <button id="themeBtn" class="icon-btn" title="الوضع الفاتح/الداكن">☀️</button>
       <button id="agentToggle" class="agent-chip" title="وضع الوكيل: بيخطط وبينفّذ مهام متعددة الخطوات لحاله">🤖 وكيل</button>
+      <button id="msgSearchBtn" class="icon-btn" title="ابحث بالمحادثة">🔎</button>
       <button id="exportBtn" class="icon-btn" title="تصدير المحادثة">⬇</button>
       <button id="shareBtn" class="icon-btn" title="مشاركة المحادثة كصفحة">🔗</button>
       <button id="copyChatBtn" class="icon-btn" title="نسخ كل المحادثة">📄</button>
     </div>
   </header>
+
+  <div id="msgSearchBar" class="msg-search hidden">
+    <input id="msgSearchInput" type="search" placeholder="🔎 ابحث بهالمحادثة…">
+    <span id="msgSearchCount"></span>
+    <button id="msgSearchPrev" title="السابق">↑</button>
+    <button id="msgSearchNext" title="التالي">↓</button>
+  </div>
 
   <div id="messages" class="messages"></div>
 
@@ -124,6 +133,23 @@
   </div>
 </div>
 
+<!-- ===== Reminders panel ===== -->
+<div id="remindersPanel" class="panel hidden">
+  <div class="panel-card">
+    <h3>⏰ التذكيرات</h3>
+    <p class="panel-sub">بيوصلك التذكير هون وبالإشعارات إذا سمحت لها.</p>
+    <div class="rem-add">
+      <input id="remMin" type="number" min="1" placeholder="بعد كم دقيقة؟">
+      <input id="remText" type="text" placeholder="شو ذكّرك فيه؟">
+      <button id="remAddBtn" class="btn-primary small">أضف</button>
+    </div>
+    <ul id="remindersList"></ul>
+    <div class="panel-actions">
+      <button class="closePanel btn-primary small">تم</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== Settings panel ===== -->
 <div id="settingsPanel" class="panel hidden">
   <div class="panel-card">
@@ -142,6 +168,14 @@
         <option value="small">صغير</option>
         <option value="normal">عادي</option>
         <option value="large">كبير</option>
+      </select>
+    </label>
+    <label class="fld">
+      <span>لغة الإدخال الصوتي 🎙️</span>
+      <select id="micLangSel">
+        <option value="ar-SA">العربية</option>
+        <option value="ar-EG">العربية (مصر)</option>
+        <option value="en-US">English (US)</option>
       </select>
     </label>
     <label class="fld check">
