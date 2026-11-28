@@ -7,7 +7,7 @@
 
 const $ = (s) => document.querySelector(s);
 
-const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active" };
+const LS = { chats: "zaki_chats", settings: "zaki_settings", memory: "zaki_memory", seen: "zaki_seen", active: "zaki_active", reminders: "zaki_reminders" };
 const POLLINATIONS_URL = "https://text.pollinations.ai/";
 const IMAGE_URL = (prompt, seed) =>
   `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=768&nologo=true&seed=${seed}`;
@@ -43,6 +43,9 @@ Example first reply for the goal «اشرحلي الثقوب السوداء»:
 {"type":"tool","tool":"remember","input":"durable fact about the user worth keeping"}
 {"type":"tool","tool":"calculate","input":"math expression like (12*4.5)/3"}
 {"type":"tool","tool":"time","input":""} — current date and time.
+{"type":"tool","tool":"weather","input":"city name"} — current weather and 3-day forecast for a city.
+{"type":"tool","tool":"web","input":"https://full-url"} — read the content of a web page or link the user gave you.
+{"type":"tool","tool":"remind","input":"minutes | reminder text"} — set a reminder, e.g. "10 | راجع الواجب".
 {"type":"note","content":"very short status for the user, their language"}
 {"type":"final","content":"the complete final answer in Markdown, user's language"}
 
@@ -64,6 +67,7 @@ const state = {
   activeId: null,
   settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false },
   memory: [],
+  reminders: [],
   sending: false,
   abort: null,
 };
@@ -73,6 +77,7 @@ function load() {
   try { state.chats = JSON.parse(localStorage.getItem(LS.chats)) || []; } catch { state.chats = []; }
   try { Object.assign(state.settings, JSON.parse(localStorage.getItem(LS.settings)) || {}); } catch {}
   try { state.memory = JSON.parse(localStorage.getItem(LS.memory)) || []; } catch { state.memory = []; }
+  try { state.reminders = JSON.parse(localStorage.getItem(LS.reminders)) || []; } catch { state.reminders = []; }
   state.activeId = localStorage.getItem(LS.active) || null;
   if (state.activeId && !state.chats.some((c) => c.id === state.activeId)) state.activeId = null;
 }
@@ -82,6 +87,7 @@ function saveChats() {
 }
 function saveSettings() { localStorage.setItem(LS.settings, JSON.stringify(state.settings)); }
 function saveMemory() { localStorage.setItem(LS.memory, JSON.stringify(state.memory)); }
+function saveReminders() { localStorage.setItem(LS.reminders, JSON.stringify(state.reminders)); }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const activeChat = () => state.chats.find((c) => c.id === state.activeId) || null;
@@ -329,7 +335,7 @@ async function maybeExtractMemory(chat) {
   } catch { /* silent — memory is best-effort */ }
 }
 
-/* ---------------- tools (image / wiki) ---------------- */
+/* ---------------- tools (image / wiki / weather / web) ---------------- */
 function extractTags(text) {
   const images = [];
   const wikis = [];
@@ -350,6 +356,72 @@ async function wikiLookup(query) {
     } catch {}
   }
   return null;
+}
+
+const WMO = { 0: "صافي ☀️", 1: "صافي غالباً 🌤️", 2: "غائم جزئياً ⛅", 3: "غائم ☁️", 45: "ضباب 🌫️", 48: "ضباب متجمد 🌫️", 51: "رذاذ خفيف 🌦️", 53: "رذاذ 🌦️", 55: "رذاذ كثيف 🌦️", 61: "مطر خفيف 🌧️", 63: "مطر 🌧️", 65: "مطر غزير 🌧️", 66: "مطر متجمد 🌧️", 67: "مطر متجمد غزير 🌧️", 71: "ثلج خفيف 🌨️", 73: "ثلج 🌨️", 75: "ثلج كثيف ❄️", 77: "حبيبات ثلج 🌨️", 80: "زخات خفيفة 🌦️", 81: "زخات 🌧️", 82: "زخات غزيرة ⛈️", 85: "زخات ثلجية 🌨️", 86: "زخات ثلجية غزيرة 🌨️", 95: "عاصفة رعدية ⛈️", 96: "عاصفة مع بَرَد ⛈️", 99: "عاصفة قوية مع بَرَد ⛈️" };
+
+async function weatherLookup(city) {
+  try {
+    const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ar&format=json`).then((r) => r.json());
+    const loc = g && g.results && g.results[0];
+    if (!loc) return null;
+    const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`).then((r) => r.json());
+    if (!w || !w.current) return null;
+    return { loc, w };
+  } catch { return null; }
+}
+
+async function webRead(url) {
+  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+  try {
+    const res = await fetch(`https://r.jina.ai/${url}`);
+    if (res.ok) {
+      const t = await res.text();
+      if (t && t.trim().length > 50) return { url, text: t.slice(0, 4000) };
+    }
+  } catch {}
+  try {
+    const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`);
+    if (res.ok) {
+      const t = await res.text();
+      const clean = t.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (clean.length > 50) return { url, text: clean.slice(0, 4000) };
+    }
+  } catch {}
+  return null;
+}
+
+/* ---------------- reminders ---------------- */
+function setReminder(minutes, text) {
+  const r = { id: uid(), text, at: Date.now() + Math.max(1, minutes) * 60000, chatId: state.activeId };
+  state.reminders.push(r);
+  saveReminders();
+  if (window.Notification && Notification.permission === "default") {
+    try { Notification.requestPermission(); } catch {}
+  }
+  return r;
+}
+
+function checkReminders() {
+  const now = Date.now();
+  const due = state.reminders.filter((r) => r.at <= now);
+  if (!due.length) return;
+  state.reminders = state.reminders.filter((r) => r.at > now);
+  saveReminders();
+  for (const r of due) {
+    const msg = `⏰ تذكير: ${r.text}`;
+    const chat = state.chats.find((c) => c.id === r.chatId) || activeChat();
+    if (chat) {
+      chat.messages.push({ role: "assistant", content: msg, ts: Date.now() });
+      chat.updated = Date.now();
+      saveChats(); renderSidebar();
+      if (chat.id === state.activeId) renderChat();
+    }
+    toast(msg, 6000);
+    if (window.Notification && Notification.permission === "granted") {
+      try { new Notification("زكي ⏰", { body: r.text }); } catch {}
+    }
+  }
 }
 
 /* ---------------- sending ---------------- */
@@ -535,7 +607,7 @@ function scheduleLimitRetry(seconds) {
 }
 
 /* ---------------- agent mode ---------------- */
-const AGENT_MAX_STEPS = 10;
+const AGENT_MAX_STEPS = 12;
 
 function agentStepsEl(steps) {
   const det = document.createElement("details");
@@ -621,8 +693,32 @@ async function execAgentTool(act, images) {
       try { s = now.toLocaleString("ar-u-nu-latn", { dateStyle: "full", timeStyle: "short" }); } catch { s = now.toString(); }
       return { icon: "🕐", title: "الوقت والتاريخ", detail: s, feedback: `${s} (ISO: ${now.toISOString()})` };
     }
+    case "weather": {
+      if (!input) return { icon: "🌤️", title: "الطقس", detail: "ما انعطى اسم مدينة", feedback: "لم يُحدد اسم المدينة." };
+      const r = await weatherLookup(input);
+      if (!r) return { icon: "🌤️", title: `الطقس: ${input}`, detail: "ما لقى المدينة", feedback: "تعذّر إيجاد الطقس لهذه المدينة. جرّب اسم مدينة أشهر أو بالإنجليزي." };
+      const c = r.w.current, d = r.w.daily;
+      const desc = WMO[c.weather_code] || `رمز طقس ${c.weather_code}`;
+      const place = `${r.loc.name}${r.loc.country ? "، " + r.loc.country : ""}`;
+      const days = (d.time || []).map((t, i) => `${t}: ${WMO[d.weather_code ? d.weather_code[i] : -1] || ""} العظمى ${Math.round(d.temperature_2m_max[i])}° / الصغرى ${Math.round(d.temperature_2m_min[i])}° / احتمال مطر ${d.precipitation_probability_max ? d.precipitation_probability_max[i] : 0}%`).join("\n");
+      const now = `الطقس هلأ في ${place}: ${desc}، الحرارة ${Math.round(c.temperature_2m)}° (محسوسة ${Math.round(c.apparent_temperature)}°)، رطوبة ${c.relative_humidity_2m}%، رياح ${Math.round(c.wind_speed_10m)} كم/س`;
+      return { icon: "🌤️", title: `الطقس: ${place}`, detail: now, feedback: `${now}\n\nتوقعات 3 أيام:\n${days}` };
+    }
+    case "web": {
+      if (!input) return { icon: "🌐", title: "قراءة صفحة", detail: "ما انعطى رابط", feedback: "لم يُحدد رابط." };
+      const r = await webRead(input);
+      if (!r) return { icon: "🌐", title: `قراءة: ${input}`, detail: "ما قدر يفتح الرابط", feedback: "تعذّرت قراءة هذا الرابط (محجوب أو غير متاح). أكمل من معرفتك أو اطلب من المستخدم لصق النص." };
+      return { icon: "🌐", title: `قراءة: ${r.url}`.slice(0, 120), detail: r.text.slice(0, 160) + "…", feedback: `محتوى الصفحة (${r.url}):\n${r.text}` };
+    }
+    case "remind": {
+      const m = /^\s*(\d+)\s*[|\-،,]\s*(.+)$/.exec(input);
+      if (!m) return { icon: "⏰", title: "تذكير", detail: "صيغة غير مفهومة", feedback: "صيغة التذكير غير صحيحة. استخدم: الدقائق | النص — مثال: 10 | راجع الواجب" };
+      const mins = parseInt(m[1], 10);
+      setReminder(mins, m[2].trim());
+      return { icon: "⏰", title: `تذكير بعد ${mins} دقيقة`, detail: m[2].trim().slice(0, 140), feedback: `تم ضبط التذكير بعد ${mins} دقيقة. سيصل داخل التطبيق (وإشعار متصفح إذا مسموح) حتى لو غيّر المحادثة. ملاحظة: التذكير يعمل ما دام التطبيق مفتوحاً أو عند فتحه لاحقاً.` };
+    }
     default:
-      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time — أو أرسل final." };
+      return { icon: "🛠️", title: `أداة غير معروفة: ${act.tool || "؟"}`, detail: "", feedback: "هذه الأداة غير متوفرة. استخدم فقط: wiki, image, remember, calculate, time, weather, web, remind — أو أرسل final." };
   }
 }
 
@@ -890,6 +986,8 @@ function init() {
   renderSidebar();
   renderChat();
   updateModeChip();
+  checkReminders();
+  setInterval(checkReminders, 15000);
 }
 
 document.addEventListener("DOMContentLoaded", init);
