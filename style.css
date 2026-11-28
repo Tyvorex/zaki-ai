@@ -221,3 +221,13 @@ pre{position:relative}
 .send-btn.stopping { background: linear-gradient(135deg, #ef4444, #f97316) !important; }
 .backup-row { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
 .msg-ts { display: block; font-size: 10px; opacity: .45; margin-top: 4px; direction: ltr; text-align: end; }
+
+.rem-add{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+.rem-add input{background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:8px 10px;font-family:inherit;font-size:13px;outline:none}
+.rem-add input[type=number]{width:130px}
+.rem-add input[type=text]{flex:1;min-width:140px}
+.msg-search{display:flex;align-items:center;gap:6px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border)}
+.msg-search input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:6px 10px;font-family:inherit;font-size:13px;outline:none}
+.msg-search span{font-size:12px;color:var(--muted);min-width:36px;text-align:center}
+.msg-search button{opacity:.75;font-size:15px}
+.hit-flash{outline:2px solid var(--accent2);border-radius:12px}
