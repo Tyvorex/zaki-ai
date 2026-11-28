@@ -378,6 +378,8 @@ function renderChat() {
   const box = $("#messages");
   box.innerHTML = "";
   const chat = activeChat();
+  const inpEl0 = $("#input");
+  if (chat && document.activeElement !== inpEl0 && !inpEl0.value && chat.draft) { inpEl0.value = chat.draft; autosize(); }
   box.style.setProperty("--chat-fs", (chat && chat.fs) || 1);
   const showEmpty = !(chat && chat.messages.length);
   if (showEmpty && $("#emptyState").style.display === "none") rotateSugs();
@@ -411,6 +413,21 @@ function renderChat() {
     if (m.ts) { const dk = dayKey(m.ts); if (dk !== lastDay) { lastDay = dk; box.appendChild(dateSepEl(m.ts)); } }
     box.appendChild(messageEl(m));
   }
+  box.querySelectorAll(".msg.assistant .bubble").forEach((b) => {
+    const wrapEl = b.parentElement;
+    if (!wrapEl || wrapEl.querySelector(":scope > .fold-toggle")) return;
+    if (b.scrollHeight > 420) {
+      b.classList.add("folded");
+      const t = document.createElement("button");
+      t.className = "fold-toggle";
+      t.textContent = "اقرأ المزيد ▾";
+      t.onclick = () => {
+        const f = b.classList.toggle("folded");
+        t.textContent = f ? "اقرأ المزيد ▾" : "اطوِ الرسالة ▴";
+      };
+      wrapEl.appendChild(t);
+    }
+  });
   scrollBottom();
 }
 
@@ -585,6 +602,19 @@ function messageEl(m) {
     bub.appendChild(regenM);
     const mb = MEDIA_BLOBS.get(m);
     if (mb) attachMusicTo(bub, mb, { moodName: MUSIC_MOODS[m.music.mood] ? MUSIC_MOODS[m.music.mood].name : "" });
+    const moodRow = document.createElement("div");
+    moodRow.className = "mood-chips";
+    ["happy", "sad", "chill", "epic", "sharqi"].forEach((mk) => {
+      if (mk === m.music.mood) return;
+      const c = document.createElement("button");
+      c.className = "chip smart";
+      c.style.cursor = "pointer";
+      c.textContent = "🎵 " + MUSIC_MOODS[mk].name;
+      c.title = "مقطوعة جديدة بجو " + MUSIC_MOODS[mk].name;
+      c.onclick = () => runMusicAssistant({ mood: mk, seed: (Math.random() * 1e9) >>> 0 });
+      moodRow.appendChild(c);
+    });
+    bub.appendChild(moodRow);
   }
   if (m.ambient) {
     const ab = MEDIA_BLOBS.get(m);
@@ -2035,6 +2065,8 @@ function buildMessages(chat) {
 async function send(text) {
   text = (text || "").trim();
   if (!text || state.sending) return;
+  const draftChat = activeChat();
+  if (draftChat && draftChat.draft) { draftChat.draft = ""; saveChats(); }
 
   if (text.startsWith("/imagine")) {
     const prompt = text.slice(8).trim();
@@ -2974,7 +3006,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
-.وكل صورة مولّدة تحتها أزرار: نسخة تانية، وبستايل أنمي 🎭 واقعي 📷 زيتي 🖼. ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
+.وكل صورة مولّدة تحتها أزرار: نسخة تانية، وبستايل أنمي 🎭 واقعي 📷 زيتي 🖼 — وتحت كل مقطوعة موسيقية أزرار تعيدها بأجواء تانية 🎵. الردود الطويلة بتنطوي لحالها مع زر "اقرأ المزيد"، ومسودتك بتنحفظ لكل محادثة إذا طلعت قبل ما ترسل ✍️. ودبل كلك على أي رسالة تفتح قائمة التفاعلات ❤️👍😂🔥 — و📁 على أي محادثة بالقائمة يحطها بمجلد. وأمر /remind 10 أي شي يضبط تذكير بالدقايق. اختصارات: Ctrl+K بحث بالرسائل، Alt+N محادثة جديدة — اضغط ؟ بأي وقت لقائمة الاختصارات ⌨️
 - \`/reset\` — مسح ذاكرة زكي
 - \`/help\` — هاي القائمة
 
@@ -3136,6 +3168,17 @@ function autosize() {
 }
 
 /* ---------------- init ---------------- */
+let draftSaveT = null;
+function saveDraftNow() {
+  const c = activeChat();
+  if (!c) return;
+  const v = $("#input").value;
+  if ((c.draft || "") === v) return;
+  c.draft = v;
+  clearTimeout(draftSaveT);
+  draftSaveT = setTimeout(saveChats, 800);
+}
+
 function init() {
   load();
 
@@ -3182,7 +3225,7 @@ function init() {
     if (state.sending) { if (state.abort) { state.abort.abort(); toast("أوقفت الرد ⏹"); } return; }
     const v = $("#input").value; $("#input").value = ""; autosize(); send(v);
   };
-  $("#input").addEventListener("input", autosize);
+  $("#input").addEventListener("input", () => { autosize(); saveDraftNow(); });
   $("#input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
