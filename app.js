@@ -216,7 +216,20 @@ function renderSidebar() {
       c.folder = v.trim().slice(0, 40);
       saveChats(); renderSidebar();
     };
-    div.append(title, star, fold, del);
+    const lastM = c.messages[c.messages.length - 1];
+    const prev = document.createElement("span");
+    prev.className = "prev";
+    prev.dir = "auto";
+    if (lastM) {
+      const plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
+      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : "");
+      prev.textContent = snippet + (snippet.length >= 46 ? "…" : "");
+    }
+    prev.textContent += (prev.textContent ? " · " : "") + c.messages.length + " ✉";
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    txt.append(title, prev);
+    div.append(txt, star, fold, del);
     div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
     if (!q && c.folder) { if (!folderBox.has(c.folder)) folderBox.set(c.folder, []); folderBox.get(c.folder).push(div); }
     else plainBox.push(div);
