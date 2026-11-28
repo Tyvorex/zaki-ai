@@ -1,0 +1,14 @@
+{
+  "name": "زكي ZAKI — مساعدك الذكي المجاني",
+  "short_name": "زكي",
+  "description": "مساعد ذكاء اصطناعي مجاني بالكامل: يحكي عربي وإنجليزي، يتذكرك، يرسم صور، وينفذ مهام خطوة بخطوة.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#7c3aed",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
