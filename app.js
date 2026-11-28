@@ -164,9 +164,49 @@ function md(text) {
 function detectDir(el, text) { el.setAttribute("dir", hasArabic(text) ? "rtl" : "ltr"); }
 
 /* ---------------- chat rendering ---------------- */
+let chatSelectMode = false;
+const chatSelected = new Set();
+function toggleChatSelectMode(on) {
+  chatSelectMode = typeof on === "boolean" ? on : !chatSelectMode;
+  if (!chatSelectMode) chatSelected.clear();
+  renderSidebar();
+}
+function deleteSelectedChats() {
+  if (!chatSelected.size) { toast("حدّد محادثات الأول ☑"); return; }
+  const removed = [];
+  state.chats.forEach((c, i) => { if (chatSelected.has(c.id)) removed.push({ c, i }); });
+  if (!removed.length) { toggleChatSelectMode(false); return; }
+  const wasActive = removed.some((r) => r.c.id === state.activeId);
+  state.chats = state.chats.filter((c) => !chatSelected.has(c.id));
+  if (wasActive) state.activeId = null;
+  chatSelected.clear(); chatSelectMode = false;
+  saveChats(); renderSidebar(); renderChat();
+  toastAction("انحذف " + removed.length + (removed.length === 1 ? " محادثة" : " محادثات") + " 🗑", "تراجع", () => {
+    removed.sort((a, b) => a.i - b.i).forEach((r) => state.chats.splice(Math.min(r.i, state.chats.length), 0, r.c));
+    if (wasActive) state.activeId = removed[0].c.id;
+    saveChats(); renderSidebar(); renderChat();
+    toast("رجعن ✅");
+  });
+}
 function renderSidebar() {
   const list = $("#chatList");
   list.innerHTML = "";
+  if (chatSelectMode) {
+    const bar = document.createElement("div");
+    bar.className = "select-bar";
+    const lbl = document.createElement("span");
+    lbl.textContent = "اضغط عالمحادثات لتحديدها — المحدد: " + chatSelected.size;
+    const delB = document.createElement("button");
+    delB.className = "btn-primary small";
+    delB.textContent = "🗑 حذف";
+    delB.onclick = (e) => { e.stopPropagation(); deleteSelectedChats(); };
+    const cancelB = document.createElement("button");
+    cancelB.className = "ghost-btn";
+    cancelB.textContent = "إلغاء";
+    cancelB.onclick = (e) => { e.stopPropagation(); toggleChatSelectMode(false); };
+    bar.append(lbl, delB, cancelB);
+    list.appendChild(bar);
+  }
   const q = (state.chatQuery || "").trim();
   const folderBox = new Map();
   const plainBox = [];
@@ -265,7 +305,7 @@ function renderSidebar() {
     if (lastM) {
       let plain = (lastM.content || "").replace(/[`*#>\[\]()!]/g, "").replace(/\s+/g, " ").trim();
       if (/^[{"[]/.test((lastM.content || "").trim())) plain = "";
-      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.music ? "🎵 موسيقى" : lastM.voice ? "🎤 صوتية" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
+      const snippet = plain ? plain.slice(0, 46) : (lastM.images ? "🎨 صورة" : lastM.videoShots ? "🎬 فيديو" : lastM.music ? "🎵 موسيقى" : lastM.ambient ? "🎧 أجواء" : lastM.voice ? "🎤 صوتية" : lastM.agentSteps ? "🤖 خطوات وكيل" : "");
       prev.textContent = snippet + (snippet.length >= 46 ? "…" : "");
     }
     prev.textContent += (prev.textContent ? " · " : "") + c.messages.length + " ✉";
@@ -279,7 +319,19 @@ function renderSidebar() {
       dot.style.background = "linear-gradient(135deg," + c.accent.a + "," + c.accent.b + ")";
       div.prepend(dot);
     }
-    div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
+    if (chatSelectMode) {
+      const pick = document.createElement("input");
+      pick.type = "checkbox";
+      pick.className = "pick";
+      pick.checked = chatSelected.has(c.id);
+      pick.onclick = (e) => e.stopPropagation();
+      div.prepend(pick);
+      if (pick.checked) div.classList.add("sel");
+      div.onclick = () => {
+        if (chatSelected.has(c.id)) chatSelected.delete(c.id); else chatSelected.add(c.id);
+        renderSidebar();
+      };
+    } else div.onclick = () => { state.activeId = c.id; renderSidebar(); renderChat(); closeSide(); };
     if (!q && c.folder) { if (!folderBox.has(c.folder)) folderBox.set(c.folder, []); folderBox.get(c.folder).push(div); }
     else plainBox.push(div);
   }
@@ -324,6 +376,7 @@ function renderChat() {
   const box = $("#messages");
   box.innerHTML = "";
   const chat = activeChat();
+  box.style.setProperty("--chat-fs", (chat && chat.fs) || 1);
   const showEmpty = !(chat && chat.messages.length);
   if (showEmpty && $("#emptyState").style.display === "none") rotateSugs();
   $("#emptyState").style.display = showEmpty ? "flex" : "none";
@@ -493,6 +546,10 @@ function messageEl(m) {
     bub.appendChild(regenM);
     const mb = MEDIA_BLOBS.get(m);
     if (mb) attachMusicTo(bub, mb, { moodName: MUSIC_MOODS[m.music.mood] ? MUSIC_MOODS[m.music.mood].name : "" });
+  }
+  if (m.ambient) {
+    const ab = MEDIA_BLOBS.get(m);
+    if (ab) attachMusicTo(bub, ab, { moodName: AMBIENT_KINDS[m.ambient.kind] ? AMBIENT_KINDS[m.ambient.kind].name : "ambient" });
   }
   if (m.voice) {
     const vb = MEDIA_BLOBS.get(m);
@@ -1472,6 +1529,114 @@ async function regenerateMusicInto(m, btn) {
   }
 }
 
+/* ---------------- /mood: ambient soundscapes (Web Audio) ---------------- */
+const AMBIENT_KINDS = {
+  rain: { name: "مطر", icon: "🌧", keys: ["مطر", "شتى", "شتا", "rain"] },
+  sea: { name: "بحر", icon: "🌊", keys: ["بحر", "موج", "أمواج", "امواج", "sea", "waves", "ocean"] },
+  forest: { name: "غابة", icon: "🌲", keys: ["غابة", "طبيعة", "طيور", "عصافير", "forest", "birds", "nature"] },
+  cafe: { name: "مقهى", icon: "☕", keys: ["مقهى", "قهوة", "كافيه", "قهوه", "cafe", "coffee"] },
+};
+function parseAmbientKind(text) {
+  const t = " " + (text || "").toLowerCase() + " ";
+  for (const k in AMBIENT_KINDS) {
+    for (const w of AMBIENT_KINDS[k].keys) {
+      if (t.indexOf(w.toLowerCase()) !== -1) return k;
+    }
+  }
+  return null;
+}
+function noiseBuf(ctx, seconds) {
+  const SR = ctx.sampleRate, n = Math.floor(SR * seconds);
+  const b = ctx.createBuffer(1, n, SR);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+async function generateAmbient(kind, onStatus) {
+  const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!AC) throw new Error("no-offline-audio");
+  const SR = 22050, DUR = 30;
+  const ctx = new AC(2, SR * DUR, SR);
+  const master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+  const noiseSrc = (filterType, freq, q, gainVal) => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf(ctx, DUR); src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = q || 0.8;
+    const g = ctx.createGain(); g.gain.value = gainVal;
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(0);
+    return g;
+  };
+  const ping = (t, f0, f1, dur, vol) => {
+    const o = ctx.createOscillator(); o.type = "sine";
+    o.frequency.setValueAtTime(Math.max(1, f0), t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.05);
+  };
+  if (kind === "rain") {
+    noiseSrc("lowpass", 1500, 0.6, 0.32);
+    noiseSrc("highpass", 3500, 0.7, 0.05);
+    for (let i = 0; i < 90; i++) ping(Math.random() * (DUR - 0.1), 2200 + Math.random() * 3200, 0, 0.05 + Math.random() * 0.05, 0.015 + Math.random() * 0.03);
+  } else if (kind === "sea") {
+    const g = noiseSrc("lowpass", 480, 0.5, 0.001);
+    for (let t = 0; t < DUR; t += 8) {
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.linearRampToValueAtTime(0.5, t + 4.5);
+      g.gain.linearRampToValueAtTime(0.12, t + 8);
+    }
+    noiseSrc("bandpass", 1400, 0.4, 0.03);
+  } else if (kind === "forest") {
+    noiseSrc("highpass", 4200, 0.7, 0.045);
+    noiseSrc("lowpass", 300, 0.6, 0.1);
+    for (let i = 0; i < 16; i++) {
+      const t0 = Math.random() * (DUR - 1.5);
+      const base = 2400 + Math.random() * 1600;
+      const notes = 2 + Math.floor(Math.random() * 3);
+      for (let j = 0; j < notes; j++) ping(t0 + j * 0.14, base + Math.random() * 500, base + 300 + Math.random() * 700, 0.09, 0.03 + Math.random() * 0.04);
+    }
+  } else {
+    noiseSrc("lowpass", 420, 0.6, 0.22);
+    for (let i = 0; i < 34; i++) {
+      const t = Math.random() * (DUR - 0.6);
+      const src = ctx.createBufferSource(); src.buffer = noiseBuf(ctx, 0.6);
+      const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 350 + Math.random() * 700; f.Q.value = 2.2;
+      const g = ctx.createGain();
+      const v = 0.02 + Math.random() * 0.05;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25 + Math.random() * 0.3);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t);
+    }
+    for (let i = 0; i < 5; i++) ping(Math.random() * (DUR - 0.2), 5200 + Math.random() * 1800, 0, 0.06, 0.025);
+  }
+  onStatus && onStatus("عم صدّر الملف…");
+  const rendered = await ctx.startRendering();
+  return { blob: encodeWav([rendered.getChannelData(0), rendered.getChannelData(1)], SR), name: AMBIENT_KINDS[kind].name };
+}
+async function runAmbientAssistant(kind) {
+  const K = AMBIENT_KINDS[kind];
+  const m = pushAssistant(K.icon + " عم جهّز أجواء " + K.name + "…");
+  setSendingUI(true);
+  try {
+    const r = await generateAmbient(kind, (st) => { m.content = K.icon + " " + st; renderChat(); });
+    m.ambient = { kind: kind };
+    MEDIA_BLOBS.set(m, r.blob);
+    m.content = K.icon + " جاهزة! أجواء **" + r.name + "** — ٣٠ ثانية، اسمعها أو نزّلها وشغّلها بالخلفية:";
+    saveChats(); renderChat(); renderSidebar();
+  } catch (e) {
+    if (e && e.message === "no-offline-audio") m.content = "⚠️ المتصفح ما بيدعم توليد الصوت — جرّب كروم أو سفاري محدّث 🎵";
+    else m.content = "⚠️ ما زبطت الأجواء هالمرة — جرّب مرة تانية 🎧";
+    saveChats(); renderChat(); renderSidebar();
+  }
+  finishSend();
+}
+
 /* ---------------- /sing: lyrics sung over live music (Web Audio + speechSynthesis) ---------------- */
 let singCtl = null;
 function stopSing() {
@@ -1827,6 +1992,19 @@ async function send(text) {
     if (!tl) tl = hasArabic(q) ? "en" : "ar";
     pushUser("ترجمة: " + q);
     runTranslateAssistant(tl, q);
+    return;
+  }
+  if (text.startsWith("/mood") || text.startsWith("/اجواء") || text.startsWith("/أجواء")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    let kind = parseAmbientKind(rest);
+    if (rest && !kind) {
+      pushUser(text);
+      pushAssistant("ما عرفت هالجو 🙈 جرّب: **مطر** 🌧 · **بحر** 🌊 · **غابة** 🌲 · **مقهى** ☕ — مثلاً: /mood مطر");
+      return;
+    }
+    if (!kind) { const ks = Object.keys(AMBIENT_KINDS); kind = ks[Math.floor(Math.random() * ks.length)]; }
+    pushUser("أجواء: " + (rest || "مفاجأة 🎲"));
+    runAmbientAssistant(kind);
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
@@ -2588,6 +2766,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - /music حزين بالعود 90 — لحّن أي وصف بتحكيه: جو (فرحان، حزين، هادي، حماسي، لوفاي، شرقي…)، آلات (عود، بيانو، كمان، ناي)، سرعة، وطاقة 🎵
 - /sing فرحان يا ليل يا عين — بيغنّيلك كلماتك على لحن 🎤🎵 (الجو والسرعة متل /music)
 - /translate en النص — ترجمة فورية لأي لغة 🌐 (بلا لغة محددة: عربي↔إنجليزي تلقائي)
+- /mood مطر — أجواء صوتية ٣٠ ثانية: مطر 🌧 بحر 🌊 غابة 🌲 مقهى ☕ (وبلا كلمة بتطلعلك مفاجأة)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
@@ -2680,6 +2859,7 @@ function renderStats() {
     ["🎨", "صورة مولّدة", state.chats.reduce((a, c) => a + c.messages.reduce((x, m) => x + ((m.images && m.images.length) || 0), 0), 0)],
     ["🎬", "فيديو", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.videoShots).length, 0)],
     ["🎵", "مقطوعة", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.music).length, 0)],
+    ["🎧", "أجواء", state.chats.reduce((a, c) => a + c.messages.filter((m) => m.ambient).length, 0)],
     ["📌", "رسالة مثبّتة", state.chats.reduce((a, c) => a + ((c.pinned && c.pinned.length) || 0), 0)],
     ["⭐", "محادثة مثبّتة", state.chats.filter((c) => c.starred).length],
     ["🧠", "معلومة بالذاكرة", state.memory.length],
@@ -2773,6 +2953,32 @@ function init() {
   $("#tourSkip").onclick = endTour;
 
   $("#newChat").onclick = () => { state.activeId = null; renderSidebar(); renderChat(); closeSide(); $("#input").focus(); };
+  const sideHead = document.querySelector(".side-head");
+  if (sideHead && !$("#chatSelectBtn")) {
+    const selB = document.createElement("button");
+    selB.id = "chatSelectBtn";
+    selB.className = "ghost-btn";
+    selB.textContent = "☑ تحديد";
+    selB.title = "حدّد كذا محادثة واحذفها دفعة وحدة";
+    selB.onclick = () => toggleChatSelectMode();
+    sideHead.appendChild(selB);
+  }
+  const topActs = document.querySelector(".top-actions");
+  if (topActs && !$("#fsMinus")) {
+    const mkFs = (id, label, title, d) => {
+      const b = document.createElement("button");
+      b.id = id; b.className = "icon-btn"; b.textContent = label; b.title = title;
+      b.onclick = () => {
+        const c = activeChat();
+        if (!c) { toast("افتح محادثة الأول 💬"); return; }
+        c.fs = Math.min(1.4, Math.max(0.8, Math.round(((c.fs || 1) + d) * 100) / 100));
+        saveChats(); renderChat();
+        toast("حجم خط المحادثة: " + Math.round(c.fs * 100) + "٪ 🔠");
+      };
+      return b;
+    };
+    topActs.append(mkFs("fsMinus", "أ−", "صغّر خط هالمحادثة", -0.1), mkFs("fsPlus", "أ+", "كبّر خط هالمحادثة", 0.1));
+  }
   $("#sendBtn").onclick = () => {
     if (state.sending) { if (state.abort) { state.abort.abort(); toast("أوقفت الرد ⏹"); } return; }
     const v = $("#input").value; $("#input").value = ""; autosize(); send(v);
