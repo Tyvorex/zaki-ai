@@ -401,6 +401,21 @@ function messageEl(m) {
   }
   bub.title = "دبل كلك: تفاعل";
   bub.ondblclick = (e) => { e.preventDefault(); openReactPicker(e.clientX, e.clientY, m); };
+  let swX = 0, swY = 0, swOn = false;
+  bub.addEventListener("touchstart", (e) => { swX = e.touches[0].clientX; swY = e.touches[0].clientY; swOn = true; }, { passive: true });
+  bub.addEventListener("touchmove", (e) => {
+    if (!swOn) return;
+    const dx = e.touches[0].clientX - swX, dy = e.touches[0].clientY - swY;
+    if (Math.abs(dy) > 45) { swOn = false; bub.style.transform = ""; return; }
+    if (dx > 20) bub.style.transform = "translateX(" + Math.min(dx - 20, 70) + "px)";
+  }, { passive: true });
+  bub.addEventListener("touchend", (e) => {
+    if (!swOn) return;
+    swOn = false;
+    const dx = e.changedTouches[0].clientX - swX;
+    bub.style.transform = "";
+    if (dx > 75 && (m.content || "").trim()) { setQuote(m); toast("رد على الرسالة ↩"); }
+  }, { passive: true });
   if (state.settings.showTs && m.ts) {
     const tsEl = document.createElement("div");
     tsEl.className = "msg-ts";
@@ -1692,11 +1707,13 @@ async function runVideoAssistant(shots) {
     MEDIA_BLOBS.set(m, blob);
     saveChats();
     renderChat();
+    renderSidebar();
     const bub = document.querySelector("#messages .msg:last-child .bubble");
     if (bub) attachVideoTo(bub, blob);
   } catch (e) {
     m.content = "⚠️ ما قدرت أركّب الفيديو هلأ (المتصفح مشغول أو الذاكرة قليلة). جرّب وصف أقصر.";
     renderChat();
+    renderSidebar();
   }
   finishSend();
 }
@@ -1709,10 +1726,11 @@ async function runMusicAssistant(spec) {
     m.music = { mood: spec.mood, bpm: r.bpm, seed: spec.seed };
     MEDIA_BLOBS.set(m, r.blob);
     m.content = `🎵 جاهزة! مقطوعة **${r.moodName}** على ${r.bpm} BPM — اسمعها أو نزّلها:`;
-    saveChats(); renderChat();
+    saveChats(); renderChat(); renderSidebar();
   } catch (e) {
     m.content = "⚠️ ما قدرت لحّن هلأ (المتصفح ما بيدعم توليد الصوت). جرّب من كروم أو سفاري محدّث.";
     renderChat();
+    renderSidebar();
   }
   finishSend();
 }
@@ -2311,6 +2329,30 @@ function renderStats() {
     ["🔤", "كلمة", state.chats.reduce((x, c) => x + c.messages.reduce((y, m) => y + ((m.content || "").trim() ? (m.content || "").trim().split(/\s+/).length : 0), 0), 0)],
   ];
   el.innerHTML = rows.map(([i, l, n]) => `<div class="stat"><b>${n}</b><span>${i} ${l}</span></div>`).join("");
+  const wc = wordCloudData(36);
+  if (wc.length) {
+    const esc = (w) => w.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const max = wc[0][1], min = wc[wc.length - 1][1];
+    el.innerHTML += `<div class="wordcloud-title">☁️ أكثر كلماتك استعمالاً</div><div class="wordcloud">` + wc.map(([w, n], i) => {
+      const size = 13 + Math.round(((n - min) / Math.max(1, max - min)) * 17);
+      const hue = (i * 47) % 360;
+      return `<span dir="auto" style="font-size:${size}px;color:hsl(${hue},70%,70%)" title="${n} مرة">${esc(w)}</span>`;
+    }).join("") + "</div>";
+  }
+}
+
+const WC_STOP = new Set(("من على إلى عن في هذا هذه ذلك التي الذي ما لا هو هي أنت انت انا أنا كان مع أو ولا لو إذا اذا كل بعد قبل عند كيف شو ليش هل فيه فيها له لها بس كتير هيك يعني بصراحة مش مو تمام طيب ماشي ايه نعم الله عم عندي عندك عندنا بدي بدك بده لازم ممكن كمان هلأ هلق هون هناك شوي مرحبا هلا والله اذا the and for you are was with this that have not but what all were they your can had her his how out one time will would there their said each which she has more yes its its i'm lol ok okay yeah").split(/\s+/));
+function wordCloudData(limit) {
+  const counts = new Map();
+  for (const c of state.chats) for (const m of c.messages) {
+    let t = (m.content || "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/\[(?:IMAGE|WIKI):[^\]]*\]/gi, " ");
+    for (let w of t.split(/[\s،؛؟!.,;:()\[\]«»"'*#~$%^&+=<>؟]/u)) {
+      w = w.trim().toLowerCase();
+      if (w.length < 3 || w.length > 18 || WC_STOP.has(w) || /^\d+$/.test(w)) continue;
+      counts.set(w, (counts.get(w) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, limit);
 }
 
 /* ---------------- panels ---------------- */
