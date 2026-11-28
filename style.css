@@ -203,3 +203,12 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 
 /* rename input */
 .rename-input{flex:1;font-size:14px;padding:2px 6px;border-radius:6px;border:1px solid var(--accent);background:var(--bg);color:var(--text);min-width:0}
+
+/* toast action + font sizes */
+.toast-action{margin-inline-start:8px;padding:2px 10px;border-radius:8px;background:var(--accent);color:#fff;font-size:13px;cursor:pointer}
+body[data-fontsize="small"] .bubble{font-size:14px}
+body[data-fontsize="large"] .bubble{font-size:18px}
+body[data-fontsize="small"] .chat-item .t{font-size:13px}
+body[data-fontsize="large"] .chat-item .t{font-size:16px}
+.fld.check{display:flex;align-items:center;gap:8px}
+.fld.check input{width:auto}
