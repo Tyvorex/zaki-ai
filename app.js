@@ -650,12 +650,25 @@ function stepRow(s) {
 
 function parseAgentAction(text) {
   let t = (text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-  const i = t.indexOf("{"), j = t.lastIndexOf("}");
-  if (i === -1 || j <= i) return null;
-  try {
-    const o = JSON.parse(t.slice(i, j + 1));
-    if (o && typeof o === "object" && typeof o.type === "string") return o;
-  } catch {}
+  const start = t.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) {
+        try {
+          const o = JSON.parse(t.slice(start, i + 1));
+          if (o && typeof o === "object" && typeof o.type === "string") return o;
+        } catch {}
+        return null;
+      }
+    }
+  }
   return null;
 }
 
