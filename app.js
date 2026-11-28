@@ -105,6 +105,18 @@ function saveNotes() { localStorage.setItem(LS.notes, JSON.stringify(state.notes
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const activeChat = () => state.chats.find((c) => c.id === state.activeId) || null;
 const hasArabic = (t) => /[؀-ۿ]/.test(t);
+function dayKey(ts) { const d = new Date(ts); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+function dateSepEl(ts) {
+  const k = dayKey(ts);
+  let label;
+  if (k === dayKey(Date.now())) label = "اليوم";
+  else if (k === dayKey(Date.now() - 86400000)) label = "أمس";
+  else label = new Date(ts).toLocaleDateString("ar", { weekday: "long", day: "numeric", month: "long" });
+  const el = document.createElement("div");
+  el.className = "date-sep";
+  el.textContent = label;
+  return el;
+}
 
 /* ---------------- UI helpers ---------------- */
 function toast(msg, ms = 3200) {
@@ -339,7 +351,11 @@ function renderChat() {
     }
     box.appendChild(bar);
   }
-  for (const m of chat.messages) if (!m.hidden) box.appendChild(messageEl(m));
+  let lastDay = "";
+  for (const m of chat.messages) if (!m.hidden) {
+    if (m.ts) { const dk = dayKey(m.ts); if (dk !== lastDay) { lastDay = dk; box.appendChild(dateSepEl(m.ts)); } }
+    box.appendChild(messageEl(m));
+  }
   scrollBottom();
 }
 
@@ -1575,6 +1591,22 @@ async function runSingAssistant(prompt) {
   saveChats(); renderChat();
 }
 
+async function runTranslateAssistant(tl, q) {
+  const m = pushAssistant("🌐 عم ترجم…");
+  setSendingUI(true);
+  try {
+    const j = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(tl) + "&dt=t&q=" + encodeURIComponent(q.slice(0, 1500))).then((r) => r.json());
+    const out = (j[0] || []).map((x) => x[0] || "").join("").trim();
+    if (!out) throw new Error("empty");
+    m.content = "🌐 **الترجمة (" + tl + "):**\n" + out;
+    saveChats(); renderChat(); renderSidebar();
+  } catch {
+    m.content = "⚠️ ما قدرت ترجم هلأ — تأكد من النت وجرّب مرة تانية 🌐";
+    saveChats(); renderChat(); renderSidebar();
+  }
+  finishSend();
+}
+
 /* ---------------- voice messages (MediaRecorder) ---------------- */
 let voiceRec = null, voiceChunks = [], voiceStart = 0;
 async function toggleVoiceRec() {
@@ -1783,6 +1815,18 @@ async function send(text) {
     if (!prompt) { toast("اكتب كلمات الأغنية بعد /sing 🎤"); return; }
     pushUser("غناء: " + prompt);
     runSingAssistant(prompt);
+    return;
+  }
+  if (text.startsWith("/translate") || text.startsWith("/ترجم")) {
+    const rest = text.replace(/^\S+/, "").trim();
+    if (!rest) { toast("اكتب /translate وبعدها النص، ومع كود اللغة إذا بدك 🌐"); return; }
+    const LANGS = { en: "en", ar: "ar", fr: "fr", es: "es", de: "de", tr: "tr", ru: "ru", he: "he", it: "it", pt: "pt", nl: "nl", sv: "sv", no: "no", da: "da", fi: "fi", pl: "pl", uk: "uk", hi: "hi", id: "id", ja: "ja", ko: "ko", ur: "ur", fa: "fa", ku: "ku", "zh-cn": "zh-CN", zh: "zh-CN", إنجليزي: "en", انجليزي: "en", عربي: "ar", فرنسي: "fr", اسباني: "es", إسباني: "es", الماني: "de", ألماني: "de", تركي: "tr", عبري: "he", ايطالي: "it", إيطالي: "it", اردو: "ur", فارسي: "fa", كردي: "ku", صيني: "zh-CN" };
+    let tl = "", q = rest;
+    const mm = /^(\S+)\s+([\s\S]+)$/.exec(rest);
+    if (mm && LANGS[mm[1].toLowerCase()]) { tl = LANGS[mm[1].toLowerCase()]; q = mm[2]; }
+    if (!tl) tl = hasArabic(q) ? "en" : "ar";
+    pushUser("ترجمة: " + q);
+    runTranslateAssistant(tl, q);
     return;
   }
   if (text === "/reset") { state.memory = []; saveMemory(); renderSidebar(); toast("انمسحت الذاكرة 🧠✨"); return; }
@@ -2543,6 +2587,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/video وصف\` — توليد فيديو قصير 🎬
 - /music حزين بالعود 90 — لحّن أي وصف بتحكيه: جو (فرحان، حزين، هادي، حماسي، لوفاي، شرقي…)، آلات (عود، بيانو، كمان، ناي)، سرعة، وطاقة 🎵
 - /sing فرحان يا ليل يا عين — بيغنّيلك كلماتك على لحن 🎤🎵 (الجو والسرعة متل /music)
+- /translate en النص — ترجمة فورية لأي لغة 🌐 (بلا لغة محددة: عربي↔إنجليزي تلقائي)
 - \`/note نص\` — حفظ ملاحظة 📝
 - \`/notes\` — فتح الملاحظات
 - \`/export\` — تنزيل المحادثة Markdown
@@ -2653,6 +2698,18 @@ function renderStats() {
       return `<span dir="auto" style="font-size:${size}px;color:hsl(${hue},70%,70%)" title="${n} مرة">${esc(w)}</span>`;
     }).join("") + "</div>";
   }
+  const dayCounts = new Map();
+  for (const c of state.chats) for (const m of c.messages) { if (!m.ts) continue; const k = dayKey(m.ts); dayCounts.set(k, (dayCounts.get(k) || 0) + 1); }
+  const maxC = Math.max(1, ...dayCounts.values());
+  let bars = "";
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    const n = dayCounts.get(dayKey(d.getTime())) || 0;
+    const h = n ? Math.max(8, Math.round((n / maxC) * 72)) : 3;
+    const wd = d.toLocaleDateString("ar", { weekday: "narrow" });
+    bars += '<div class="act-col" title="' + n + ' رسالة"><div class="act-bar" style="height:' + h + 'px"></div><span>' + wd + "</span></div>";
+  }
+  el.innerHTML += '<div class="wordcloud-title">📈 نشاطك آخر ١٤ يوم</div><div class="act-chart">' + bars + "</div>";
 }
 
 const WC_STOP = new Set(("من على إلى عن في هذا هذه ذلك التي الذي ما لا هو هي أنت انت انا أنا كان مع أو ولا لو إذا اذا كل بعد قبل عند كيف شو ليش هل فيه فيها له لها بس كتير هيك يعني بصراحة مش مو تمام طيب ماشي ايه نعم الله عم عندي عندك عندنا بدي بدك بده لازم ممكن كمان هلأ هلق هون هناك شوي مرحبا هلا والله اذا the and for you are was with this that have not but what all were they your can had her his how out one time will would there their said each which she has more yes its its i'm lol ok okay yeah").split(/\s+/));
