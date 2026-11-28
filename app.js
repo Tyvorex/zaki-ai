@@ -433,7 +433,7 @@ function messageEl(m) {
     const fwd = document.createElement("button");
     fwd.textContent = "➦ حوّل";
     fwd.title = "حوّل هالرسالة لمحادثة تانية";
-    fwd.onclick = (e) => openForwardPicker(e.clientX, e.clientY, m);
+    fwd.onclick = (e) => { e.stopPropagation(); openForwardPicker(e.clientX, e.clientY, m); };
     acts.append(pinBtn(m), quote, fwd, copy, speak, regen);
     bub.appendChild(acts);
   } else if (m.role === "user" && m.content) {
@@ -446,7 +446,7 @@ function messageEl(m) {
     const fwdU = document.createElement("button");
     fwdU.textContent = "➦ حوّل";
     fwdU.title = "حوّل هالرسالة لمحادثة تانية";
-    fwdU.onclick = (e) => openForwardPicker(e.clientX, e.clientY, m);
+    fwdU.onclick = (e) => { e.stopPropagation(); openForwardPicker(e.clientX, e.clientY, m); };
     const edit = document.createElement("button");
     edit.textContent = "✏️ عدّل";
     edit.title = "عدّل الرسالة وأرسلها من جديد (بيمسح الردود اللي بعدها)";
@@ -533,7 +533,8 @@ function openForwardPicker(x, y, m) {
     b.className = "fw-item";
     b.textContent = (c.title || "محادثة").slice(0, 30);
     b.dir = "auto";
-    b.onclick = () => {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
       if (forwardTarget) {
         c.messages.push({ role: forwardTarget.role, content: "↪ " + (forwardTarget.content || ""), ts: Date.now() });
         c.updated = Date.now();
