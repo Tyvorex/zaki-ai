@@ -176,10 +176,25 @@ function messageEl(m) {
     const speak = document.createElement("button");
     speak.textContent = "🔊 اسمع";
     speak.onclick = () => speakText(m.content);
-    acts.append(copy, speak);
+    const regen = document.createElement("button");
+    regen.textContent = "🔁 أعد";
+    regen.title = "أعد توليد الرد";
+    regen.onclick = () => regenerate(m);
+    acts.append(copy, speak, regen);
     bub.appendChild(acts);
   }
   return wrap;
+}
+
+function regenerate(m) {
+  const chat = activeChat();
+  if (!chat || state.sending) { toast("استنى ردّي الأول…"); return; }
+  const idx = chat.messages.indexOf(m);
+  if (idx === -1) return;
+  chat.messages.splice(idx, 1); // remove this answer and answer again from the same user message
+  chat.updated = Date.now();
+  saveChats(); renderSidebar(); renderChat();
+  if (state.settings.agentMode) runAgent(); else runAssistant();
 }
 
 function renderImages(m) {
