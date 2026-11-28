@@ -361,3 +361,9 @@ pre{position:relative}
 .sc-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;color:var(--muted)}
 .sc-row b{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--text);white-space:nowrap}
 .sc-close{margin-top:14px;width:100%}
+
+/* batch 32: AMOLED theme */
+body.amoled{
+  --bg:#000000; --bg2:#0a0a10; --panel:#101018; --border:#1e1e2a;
+  --text:#e8eaf2; --muted:#9aa1b5; --user:#131c30;
+}
