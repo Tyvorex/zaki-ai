@@ -2226,6 +2226,15 @@ async function send(text) {
     } catch { pushAssistant("ما زبط الحساب 🙈 تأكد من الأقواس والعمليات — مثلاً: /calc (5+3)*2"); }
     return;
   }
+  if (text === "/reminders" || text === "/تذكيراتي") {
+    pushUser(text);
+    const list = [...state.reminders].sort((a, b) => a.at - b.at);
+    if (!list.length) { pushAssistant("ما عندك تذكيرات قادمة ⏰ — اكتب مثلاً: ذكّرني بعد ١٠ دقايق أشرب مي"); return; }
+    const fm = (t) => { const mins = Math.max(1, Math.round((t - Date.now()) / 60000)); return mins >= 60 ? Math.floor(mins / 60) + " ساعة و" + (mins % 60) + " دقيقة" : mins + " دقيقة"; };
+    pushAssistant("⏰ **تذكيراتك القادمة (" + list.length + "):**\n\n" + list.map((r, i) => (i + 1) + ". " + r.text + " — بعد " + fm(r.at)).join("\n"));
+    return;
+  }
+  if (text === "/print" || text === "/طباعة") { toast("🖨️ جاري التحضير للطباعة / حفظ PDF"); setTimeout(() => window.print(), 300); return; }
   if (text.startsWith("/later") || text.startsWith("/بعدين")) {
     const rest = text.replace(/^\S+/, "").trim();
     const mm = rest.match(/^([\d.]+)\s+([\s\S]+)$/);
@@ -3043,7 +3052,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
-- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
