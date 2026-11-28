@@ -49,6 +49,7 @@
     <button id="memoryBtn" class="ghost-btn">🧠 الذاكرة <span id="memCount" class="pill">0</span></button>
     <button id="notesBtn" class="ghost-btn">📝 الملاحظات <span id="notesCount" class="pill">0</span></button>
     <button id="remindersBtn" class="ghost-btn">⏰ التذكيرات <span id="remCount" class="pill">0</span></button>
+    <button id="statsBtn" class="ghost-btn">📊 إحصائياتي</button>
     <button id="settingsBtn" class="ghost-btn">⚙️ الإعدادات</button>
   </div>
 </aside>
@@ -144,6 +145,17 @@
       <button id="remAddBtn" class="btn-primary small">أضف</button>
     </div>
     <ul id="remindersList"></ul>
+    <div class="panel-actions">
+      <button class="closePanel btn-primary small">تم</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Stats panel ===== -->
+<div id="statsPanel" class="panel hidden">
+  <div class="panel-card">
+    <h3>📊 إحصائياتك مع زكي</h3>
+    <div id="statsBody" class="stats-grid"></div>
     <div class="panel-actions">
       <button class="closePanel btn-primary small">تم</button>
     </div>
