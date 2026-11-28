@@ -378,3 +378,6 @@ body.amoled{
 .bubble.folded{max-height:380px;overflow:hidden}
 .fold-toggle{display:block;margin:4px auto 10px;background:var(--bg2);border:1px solid var(--border);color:var(--accent2);border-radius:99px;padding:4px 16px;font-size:12.5px;cursor:pointer;font-family:inherit;max-width:820px}
 .mood-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+
+.react-badge{display:inline-block;margin-top:6px;margin-inline-start:6px;background:var(--bg2,rgba(127,127,127,.18));border-radius:12px;padding:1px 8px;font-size:15px}
+.bubble{position:relative}
