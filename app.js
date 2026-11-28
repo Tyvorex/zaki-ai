@@ -69,7 +69,8 @@ Known facts about the user:
 const state = {
   chats: [],
   activeId: null,
-  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false },
+  settings: { provider: "auto", geminiKey: "", geminiModel: "gemini-2.5-flash", agentMode: false, theme: "dark" },
+  chatQuery: "",
   memory: [],
   reminders: [],
   sending: false,
@@ -121,7 +122,9 @@ function detectDir(el, text) { el.setAttribute("dir", hasArabic(text) ? "rtl" : 
 function renderSidebar() {
   const list = $("#chatList");
   list.innerHTML = "";
+  const q = (state.chatQuery || "").trim();
   for (const c of [...state.chats].sort((a, b) => b.updated - a.updated)) {
+    if (q && !(c.title || "").includes(q) && !c.messages.some((m) => (m.content || "").includes(q))) continue;
     const div = document.createElement("div");
     div.className = "chat-item" + (c.id === state.activeId ? " active" : "");
     const title = document.createElement("span");
@@ -143,6 +146,14 @@ function renderSidebar() {
     list.appendChild(div);
   }
   $("#memCount").textContent = state.memory.length;
+}
+
+function applyTheme() {
+  document.body.classList.toggle("light", state.settings.theme === "light");
+  const b = $("#themeBtn");
+  if (b) b.textContent = state.settings.theme === "light" ? "🌙" : "☀️";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = state.settings.theme === "light" ? "#f4f6fb" : "#7c3aed";
 }
 
 function renderChat() {
@@ -1113,6 +1124,12 @@ function init() {
   };
 
   $("#micBtn").onclick = toggleMic;
+  $("#themeBtn").onclick = () => {
+    state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
+    saveSettings(); applyTheme();
+  };
+  const cs = $("#chatSearch");
+  if (cs) cs.oninput = () => { state.chatQuery = cs.value; renderSidebar(); };
   $("#exportBtn").onclick = exportChat;
   $("#attachBtn").onclick = () => $("#fileInput").click();
   $("#fileInput").onchange = async (e) => {
@@ -1153,6 +1170,7 @@ function init() {
   renderSidebar();
   renderChat();
   updateModeChip();
+  applyTheme();
   checkReminders();
   setInterval(checkReminders, 15000);
 }
