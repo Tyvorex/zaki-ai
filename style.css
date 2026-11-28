@@ -210,5 +210,5 @@ body[data-fontsize="small"] .bubble{font-size:14px}
 body[data-fontsize="large"] .bubble{font-size:18px}
 body[data-fontsize="small"] .chat-item .t{font-size:13px}
 body[data-fontsize="large"] .chat-item .t{font-size:16px}
-.fld.check{display:flex;align-items:center;gap:8px}
+.fld.check{display:flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer}
 .fld.check input{width:auto}
