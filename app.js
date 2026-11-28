@@ -201,6 +201,7 @@ function renderSidebar() {
   }
   $("#memCount").textContent = state.memory.length;
   const nc = $("#notesCount"); if (nc) nc.textContent = state.notes.length;
+  const rc = $("#remCount"); if (rc) rc.textContent = state.reminders.length;
 }
 
 function applyTheme() {
@@ -1235,7 +1236,7 @@ function toggleMic() {
   if (!SR) { toast("المتصفح ما بيدعم الإدخال الصوتي — جرّب Chrome"); return; }
   if (recog) { recog.stop(); recog = null; $("#micBtn").style.color = ""; return; }
   recog = new SR();
-  recog.lang = "ar-SA";
+  recog.lang = state.settings.micLang || "ar-SA";
   recog.interimResults = true;
   recog.onresult = (e) => {
     const t = [...e.results].map((r) => r[0].transcript).join("");
@@ -1377,6 +1378,32 @@ function renderNotes() {
   });
 }
 
+function renderReminders() {
+  const ul = $("#remindersList");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const list = [...state.reminders].sort((a, b) => a.at - b.at);
+  if (!list.length) {
+    ul.innerHTML = `<li class="empty-mem">مافي تذكيرات قادمة — أضف واحد فوق، أو قل لزكي: ذكّرني بعد ١٠ دقايق…</li>`;
+    return;
+  }
+  const now = Date.now();
+  for (const r of list) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    const mins = Math.max(0, Math.round((r.at - now) / 60000));
+    let when = "";
+    try { when = new Date(r.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" }); } catch {}
+    span.textContent = mins > 0 ? `${r.text} — بعد ${mins} دقيقة (${when})` : `${r.text} — هلأ (${when})`;
+    const del = document.createElement("button");
+    del.textContent = "🗑";
+    del.title = "إلغاء التذكير";
+    del.onclick = () => { state.reminders = state.reminders.filter((x) => x.id !== r.id); saveReminders(); renderReminders(); renderSidebar(); toast("انلغى التذكير"); };
+    li.append(span, del);
+    ul.appendChild(li);
+  }
+}
+
 /* ---------------- panels ---------------- */
 function renderMemory() {
   const ul = $("#memoryList");
@@ -1477,6 +1504,54 @@ function init() {
   };
 
   $("#memoryBtn").onclick = () => { renderMemory(); $("#memoryPanel").classList.remove("hidden"); };
+  $("#remindersBtn").onclick = () => { renderReminders(); $("#remindersPanel").classList.remove("hidden"); };
+  $("#remAddBtn").onclick = () => {
+    const mins = parseInt($("#remMin").value, 10);
+    const txt = $("#remText").value.trim();
+    if (!mins || mins < 1) { toast("حط عدد الدقايق أول"); return; }
+    if (!txt) { toast("اكتب نص التذكير"); return; }
+    setReminder(mins, txt);
+    $("#remMin").value = ""; $("#remText").value = "";
+    renderReminders(); renderSidebar();
+    toast(`⏰ بينذكّرك بعد ${mins} دقيقة`);
+  };
+
+  // in-chat message search
+  $("#msgSearchBtn").onclick = () => {
+    const bar = $("#msgSearchBar");
+    bar.classList.toggle("hidden");
+    if (!bar.classList.contains("hidden")) { $("#msgSearchInput").focus(); }
+    else { $("#msgSearchCount").textContent = ""; document.querySelectorAll(".hit-flash").forEach((e) => e.classList.remove("hit-flash")); }
+  };
+  const msInp = $("#msgSearchInput");
+  let msMatches = [], msIdx = -1;
+  const msRun = () => {
+    const q = msInp.value.trim();
+    document.querySelectorAll(".hit-flash").forEach((e) => e.classList.remove("hit-flash"));
+    msMatches = q ? [...document.querySelectorAll("#messages .msg .bubble")].filter((b) => b.innerText.includes(q)) : [];
+    msIdx = msMatches.length ? 0 : -1;
+    if (msIdx >= 0) { msMatches[0].classList.add("hit-flash"); msMatches[0].scrollIntoView({ behavior: "smooth", block: "center" }); }
+    $("#msgSearchCount").textContent = msMatches.length ? `1/${msMatches.length}` : (q ? "0" : "");
+  };
+  const msStep = (d) => {
+    if (!msMatches.length) return;
+    msMatches[msIdx].classList.remove("hit-flash");
+    msIdx = (msIdx + d + msMatches.length) % msMatches.length;
+    msMatches[msIdx].classList.add("hit-flash");
+    msMatches[msIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#msgSearchCount").textContent = `${msIdx + 1}/${msMatches.length}`;
+  };
+  msInp.addEventListener("input", msRun);
+  msInp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); msStep(1); } });
+  $("#msgSearchNext").onclick = () => msStep(1);
+  $("#msgSearchPrev").onclick = () => msStep(-1);
+
+  // keep composer above the mobile keyboard
+  if (window.visualViewport) {
+    const vvFix = () => { document.body.style.height = window.visualViewport.height + "px"; };
+    window.visualViewport.addEventListener("resize", vvFix);
+    vvFix();
+  }
   $("#notesBtn").onclick = () => { renderNotes(); $("#notesPanel").classList.remove("hidden"); };
   $("#clearNotes").onclick = () => { state.notes = []; saveNotes(); renderNotes(); renderSidebar(); };
   $("#clearMemory").onclick = () => { state.memory = []; saveMemory(); renderMemory(); renderSidebar(); };
@@ -1486,6 +1561,7 @@ function init() {
     $("#geminiModel").value = state.settings.geminiModel;
     $("#fontSizeSel").value = state.settings.fontSize || "normal";
     $("#autoReadChk").checked = !!state.settings.autoRead;
+    $("#micLangSel").value = state.settings.micLang || "ar-SA";
     $("#showTsChk").checked = !!state.settings.showTs;
     $("#settingsPanel").classList.remove("hidden");
   };
@@ -1496,6 +1572,7 @@ function init() {
     state.settings.fontSize = $("#fontSizeSel").value;
     state.settings.autoRead = $("#autoReadChk").checked;
     state.settings.showTs = $("#showTsChk").checked;
+    state.settings.micLang = $("#micLangSel").value;
     saveSettings(); updateModeChip(); applyFontSize(); renderChat();
     $("#settingsPanel").classList.add("hidden");
     toast("انحفظت الإعدادات ✅");
