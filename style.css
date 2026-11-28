@@ -367,3 +367,7 @@ body.amoled{
   --bg:#000000; --bg2:#0a0a10; --panel:#101018; --border:#1e1e2a;
   --text:#e8eaf2; --muted:#9aa1b5; --user:#131c30;
 }
+
+/* batch 33: voice speeds */
+.voice-speeds{display:inline-flex;gap:4px;margin-inline-start:6px}
+.voice-speeds .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
