@@ -2771,7 +2771,7 @@ async function runAgent() {
   const steps = [];
   const images = [];
   const mem = state.memory.length ? state.memory.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(nothing yet)";
-  const sys = AGENT_SYSTEM_PROMPT.replace("{MEMORY}", mem);
+  const sys = AGENT_SYSTEM_PROMPT.replace("{MEMORY}", mem) + (chat.persona ? "\n\nPERSONA FOR THIS CHAT (apply it to the tone of your final answer, keep the JSON protocol): " + chat.persona : "");
   const history = chat.messages.slice(-10).filter((m) => !m.hidden).map((m) => ({ role: m.role, content: m.content }));
   const convo = [{ role: "system", content: sys }, ...history];
 
