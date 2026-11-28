@@ -313,3 +313,11 @@ pre{position:relative}
 .wordcloud { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; padding: 6px 0; }
 .wordcloud span { font-weight: 600; line-height: 1.2; }
 .bubble { transition: transform 0.18s ease; }
+
+/* batch 26: voice recording + drag reorder */
+#voiceBtn.recording { color: #ff5252; animation: voicePulse 1s ease-in-out infinite; }
+@keyframes voicePulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: 0.65; } }
+.chat-item.dragging { opacity: 0.4; }
+.chat-item.drag-over { outline: 1.5px dashed var(--accent, #7c6cf5); outline-offset: -2px; }
+.chat-item { cursor: grab; }
+.chat-item:active { cursor: grabbing; }
