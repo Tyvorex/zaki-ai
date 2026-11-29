@@ -2259,6 +2259,28 @@ async function send(text) {
     pushAssistant("🎲 النرد (" + sides + " وجوه): **" + (rnd(sides) + 1) + "**");
     return;
   }
+  if (/^\/(pass|كلمة_سر)(\s|$)/.test(text)) {
+    pushUser(text);
+    const len = Math.min(64, Math.max(8, parseInt(text.replace(/^\S+/, "").trim(), 10) || 16));
+    const cs = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?";
+    const ra = new Uint32Array(len); crypto.getRandomValues(ra);
+    const pw = [...ra].map((v) => cs[v % cs.length]).join("");
+    pushAssistant("🔐 كلمة سر عشوائية (" + len + " حرف):\n\n```\n" + pw + "\n```\nتولّدت على جهازك وما انحفظت بأي مكان — انسخها هلأ.");
+    return;
+  }
+  if (/^\/(days|ايام|أيام)\s/.test(text)) {
+    pushUser(text);
+    const ds = text.replace(/^\S+/, "").trim();
+    const mm = ds.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!mm) { pushAssistant("استعملها هيك: /days 2027-03-25 — بحسبلك كم يوم باقي أو مضى 📅"); return; }
+    const target = new Date(+mm[1], +mm[2] - 1, +mm[3]);
+    if (isNaN(target) || target.getMonth() !== +mm[2] - 1) { pushAssistant("التاريخ مش صحيح 🤔 الصيغة: 2027-03-25"); return; }
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const d = Math.round((target - t0) / 86400000);
+    const w = Math.abs(d) >= 7 ? " (≈ " + Math.floor(Math.abs(d) / 7) + " أسبوع)" : "";
+    pushAssistant(d === 0 ? "📅 هاد اليوم نفسه!" : d > 0 ? "📅 باقي **" + d + "** يوم" + w : "📅 مضى **" + Math.abs(d) + "** يوم" + w);
+    return;
+  }
   if (text === "/reminders" || text === "/تذكيراتي") {
     pushUser(text);
     const list = [...state.reminders].sort((a, b) => a.at - b.at);
@@ -3085,7 +3107,7 @@ const HELP_TEXT = `**أوامر زكي الجاهزة:**
 - \`/poll سؤال | خيار1 | خيار2\` — استطلاع تصويت 📊 (زر 🔒 أنهِ التصويت بيعلن الرابح)
 - /focus 25 5 4 — بومودورو: دقايق تركيز + دقايق بريك + عدد الجلسات 🍅 (/focus stop يوقف)
 - /calc 18% من 240 — حاسبة فورية بتفهم عربي ونِسَب 🧮
-- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /persona مدرّس صبور — شخصية مخصصة لهالمحادثة فقط (/persona off للإلغاء) 🎭\n- /dice 20 نرد · /coin عملة · /pick بيتزا, برغر — اختيار عشوائي 🎲\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
+- /later 10 النص — جدولة رسالة تتبعت بعد كم دقيقة 🕐\n- /goal 20 — هدف يومي لعدد رسائلك مع شريط تقدم بالإحصائيات 🎯\n- /persona مدرّس صبور — شخصية مخصصة لهالمحادثة فقط (/persona off للإلغاء) 🎭\n- /dice 20 نرد · /coin عملة · /pick بيتزا, برغر — اختيار عشوائي 🎲\n- /pass 20 — كلمة سر عشوائية قوية 🔐 · /days 2027-03-25 — كم يوم باقي أو مضى 📅\n- /reminders — قائمة تذكيراتك القادمة ⏰ · /print — طباعة المحادثة أو حفظها PDF 🖨️
 - /word أو /كلمة — كلمة اليوم مع معناها ومثال 📖
 - \`/dice\` نرد 🎲 · \`/coin\` قرعة 🪙 · \`/quote\` اقتباس 💬
 
